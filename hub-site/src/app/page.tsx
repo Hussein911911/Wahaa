@@ -21,6 +21,7 @@ export default function DashboardPage() {
   const [kpis, setKpis] = useState<Kpis>({ total: 0, active: 0, warned: 0, blocked: 0, monthPayments: 0 });
   const [autoPause, setAutoPause] = useState(false);
   const [tokenReady, setTokenReady] = useState<boolean | null>(null);
+  const [cfReady, setCfReady] = useState<boolean | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -50,6 +51,7 @@ export default function DashboardPage() {
     const v = sRes.data?.value;
     setAutoPause(v === true || v === 'true');
     setTokenReady(Boolean(tokRes?.ready));
+    setCfReady(Boolean(tokRes?.cloudflareReady));
     setLoading(false);
   }, []);
 
@@ -139,8 +141,11 @@ export default function DashboardPage() {
             </label>
           </div>
           <p className="muted small">
-            مؤشر جاهزية التوكن:{' '}
-            {tokenReady === null ? 'جارٍ الفحص…' : tokenReady ? <b style={{ color: 'var(--accent)' }}>● جاهز (التوكن مضبوط على السيرفر)</b> : <b style={{ color: 'var(--warn)' }}>● التوكن غير مضبوط — الإيقاف سيظهر تعذّراً بأمان</b>}
+            مؤشر جاهزية توكن Supabase (إيقاف الداتابيس):{' '}
+            {tokenReady === null ? 'جارٍ الفحص…' : tokenReady ? <b style={{ color: 'var(--accent)' }}>● جاهز</b> : <b style={{ color: 'var(--warn)' }}>● غير مضبوط — سيظهر تعذّراً بأمان</b>}
+            <br />
+            مؤشر جاهزية توكن Cloudflare (إيقاف الواجهة):{' '}
+            {cfReady === null ? 'جارٍ الفحص…' : cfReady ? <b style={{ color: 'var(--accent)' }}>● جاهز</b> : <b style={{ color: 'var(--warn)' }}>● غير مضبوط — زر إيقاف الواجهة سيظهر تعذّراً بأمان</b>}
           </p>
           <div className="row">
             <button className="btn primary" disabled={busy} onClick={() => void runCycle()}>

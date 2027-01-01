@@ -37,3 +37,21 @@ npm run cf:deploy    # نشر على Cloudflare (بعد wrangler login)
 ```
 
 التطوير المحلي يبقى كما هو: `npm run dev` على `http://localhost:3005`.
+
+## إيقاف/استعادة واجهة الزبون (Cloudflare Pages)
+
+لكل زبون يُسجَّل بحقول النشر: `deploy_type` (`pages` افتراضياً)، واسم مشروع
+Cloudflare Pages (`deploy_project`)، ورابط الموقع (`deploy_url`). من ملف الزبون
+يمكن إيقاف الواجهة (صفحة «موقوف مؤقتاً» مكان النشر + تعطيل النشر التلقائي من Git
+حتى لا يعيد الدفع إحياء الموقع) واستعادتها (Rollback لآخر نشر ناجح) — دون لمس
+داتابيس الزبون. هذا المسار مدعوم لمشاريع **Pages** حالياً.
+
+يحتاج متغيرات سيرفر على Worker الهب (لا توضع قيمها بأي ملف):
+
+- `CLOUDFLARE_API_TOKEN` — توكن مخصص من Cloudflare (`My Profile ← API Tokens`)
+  بصلاحية **Account · Cloudflare Pages · Edit** على حسابك، ويُخزَّن كـ **Secret**.
+- `CLOUDFLARE_ACCOUNT_ID` — معرّف حسابك (من شريط عنوان لوحة Cloudflare)، كمتغير عادي.
+
+بدونها يرد زر إيقاف الواجهة برسالة تعذّر آمنة (503) ولا يتغيّر شيء، ومؤشر
+الجاهزية بلوحة الأتمتة يوضح الحالة. بعد إضافة المتغيرات أعد نشر Worker الهب
+حتى يلتقطها (`/api/project` يعرض `cloudflareReady`).

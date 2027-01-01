@@ -36,6 +36,9 @@ export default function NewTenantPage() {
   const [provider, setProvider] = useState('supabase');
   const [apiEndpoint, setApiEndpoint] = useState('');
   const [cdnUrl, setCdnUrl] = useState('');
+  const [deployType, setDeployType] = useState('pages');
+  const [deployProject, setDeployProject] = useState('');
+  const [deployUrl, setDeployUrl] = useState('');
 
   const emptyToNull = (v: string) => (v.trim() === '' ? null : v.trim());
 
@@ -84,6 +87,9 @@ export default function NewTenantPage() {
         provider: emptyToNull(provider),
         api_endpoint: emptyToNull(apiEndpoint),
         cdn_url: emptyToNull(cdnUrl),
+        deploy_type: deployType,
+        deploy_project: emptyToNull(deployProject),
+        deploy_url: emptyToNull(deployUrl),
       })
       .select('id, slug')
       .single();
@@ -222,6 +228,18 @@ export default function NewTenantPage() {
             </label>
             <label>CDN
               <input dir="ltr" value={cdnUrl} onChange={(e) => setCdnUrl(e.target.value)} placeholder="https://cdn.example.com" />
+            </label>
+            <label>نوع نشر Cloudflare
+              <select value={deployType} onChange={(e) => setDeployType(e.target.value)}>
+                <option value="pages">Cloudflare Pages</option>
+                <option value="worker">Cloudflare Worker (إيقاف الواجهة غير مدعوم بعد)</option>
+              </select>
+            </label>
+            <label>اسم مشروع Cloudflare (لإيقاف الواجهة لاحقاً)
+              <input dir="ltr" value={deployProject} onChange={(e) => setDeployProject(e.target.value)} placeholder="tenant-site" />
+            </label>
+            <label>رابط الموقع المنشور
+              <input dir="ltr" value={deployUrl} onChange={(e) => setDeployUrl(e.target.value)} placeholder="https://tenant.pages.dev" />
             </label>
           </div>
         )}
