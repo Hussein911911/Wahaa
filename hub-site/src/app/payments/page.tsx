@@ -2,10 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { Banknote, CircleAlert, Eye, Receipt, Search, Wallet } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { openProof } from '@/lib/actions';
 import { fmtDate, fmtIQD, monthStartISO } from '@/lib/format';
 import { methodLabels, type PaymentTx } from '@/lib/types';
+import { Avatar, EmptyState, PageHead } from '@/components/ui';
 
 export default function PaymentsPage() {
   const [payments, setPayments] = useState<PaymentTx[]>([]);
@@ -38,6 +40,12 @@ export default function PaymentsPage() {
     });
   }, [payments, search, method]);
 
+  const methodCounts = useMemo(() => {
+    const c: Record<string, number> = { all: payments.length };
+    for (const p of payments) c[p.method] = (c[p.method] ?? 0) + 1;
+    return c;
+  }, [payments]);
+
   const monthTotal = useMemo(
     () => payments.filter((p) => p.paid_at >= monthStartISO()).reduce((s, p) => s + Number(p.amount), 0),
     [payments],
@@ -46,56 +54,103 @@ export default function PaymentsPage() {
 
   return (
     <>
-      <h1>الدفعات</h1>
-      <p className="muted">كل معاملات الزبائن وإيصالاتها (عرض الإيصال برابط موقّع للإدارة فقط)</p>
-      {err ? <p className="notice error">{err}</p> : null}
+      <PageHead
+        title="الدفعات"
+        desc="كل معاملات الزبائن المسجلة يدوياً — الإيصالات تُفتح برابط آمن مؤقت للإدارة فقط."
+      />
+      {err ? <p className="notice error"><CircleAlert /><span>{err}</span></p> : null}
 
       <div className="kpis">
-        <div className="kpi"><div className="label">إجمالي دفعات الشهر (دينار)</div><div className="value money">{fmtIQD(monthTotal)}</div></div>
-        <div className="kpi"><div className="label">الإجمالي الكلي (دينار)</div><div className="value money">{fmtIQD(allTotal)}</div></div>
-        <div className="kpi"><div className="label">عدد المعاملات</div><div className="value">{payments.length}</div></div>
+        <div className="kpi-card">
+          <span className="kpi-ic gold"><Banknote /></span>
+          <div>
+            <div className="kpi-num" style={{ fontSize: 20 }}>{fmtIQD(monthTotal)}</div>
+            <div className="kpi-label">دفعات هذا الشهر</div>
+            <div className="kpi-sub">دينار عراقي</div>
+          </div>
+        </div>
+        <div className="kpi-card">
+          <span className="kpi-ic green"><Wallet /></span>
+          <div>
+            <div className="kpi-num" style={{ fontSize: 20 }}>{fmtIQD(allTotal)}</div>
+            <div className="kpi-label">الإجمالي الكلي</div>
+            <div className="kpi-sub">منذ بداية المنصة</div>
+          </div>
+        </div>
+        <div className="kpi-card">
+          <span className="kpi-ic sky"><Receipt /></span>
+          <div>
+            <div className="kpi-num">{payments.length}</div>
+            <div className="kpi-label">عدد المعاملات</div>
+            <div className="kpi-sub">{filtered.length} معروضة بالفلتر الحالي</div>
+          </div>
+        </div>
       </div>
 
-      <div className="filters" style={{ gridTemplateColumns: '2fr 1fr' }}>
-        <input type="search" placeholder="بحث باسم الزبون أو slug…" value={search} onChange={(e) => setSearch(e.target.value)} />
-        <select value={method} onChange={(e) => setMethod(e.target.value)} aria-label="فلترة بطريقة الدفع">
-          <option value="all">كل طرق الدفع</option>
-          {(Object.entries(methodLabels) as [string, string][]).map(([v, l]) => (
-            <option key={v} value={v}>{l}</option>
-          ))}
-        </select>
+      <div className="filters-bar">
+        <div className="search-box">
+          <Search />
+          <input
+            type="search"
+            placeholder="ابحث باسم الزبون أو الرابط…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            aria-label="بحث الدفعات"
+          />
+        </div>
+      </div>
+      <div className="chips" style={{ marginBottom: 18 }} role="tablist" aria-label="فلترة بطريقة الدفع">
+        <button type="button" className={`chip${method === 'all' ? ' active' : ''}`} onClick={() => setMethod('all')}>
+          كل الطرق <span className="cnt">{methodCounts.all}</span>
+        </button>
+        {(Object.entries(methodLabels) as [string, string][]).map(([v, l]) => (
+          <button key={v} type="button" className={`chip${method === v ? ' active' : ''}`} onClick={() => setMethod(v)}>
+            {l} <span className="cnt">{methodCounts[v] ?? 0}</span>
+          </button>
+        ))}
       </div>
 
       <section className="card">
-        {loading ? <p className="muted">جارٍ التحميل…</p> : (
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>الزبون</th><th>التاريخ</th><th>المبلغ</th><th>الطريقة</th><th>الإيصال</th><th>ملاحظات</th></tr></thead>
-              <tbody>
-                {filtered.map((p) => (
-                  <tr key={p.id}>
-                    <td>
-                      {p.tenants ? (
-                        <Link href={`/tenants/${p.tenants.slug}`}>{p.tenants.name}</Link>
-                      ) : '—'}{' '}
-                      {p.tenants ? <span className="muted small" dir="ltr">({p.tenants.slug})</span> : null}
-                    </td>
-                    <td>{fmtDate(p.paid_at)}</td>
-                    <td>{fmtIQD(Number(p.amount))}</td>
-                    <td>{methodLabels[p.method] ?? p.method}</td>
-                    <td>
-                      {p.proof_path ? (
-                        <button className="btn small" onClick={() => void openProof(p.proof_path!).catch((e) => setErr(String(e)))}>
-                          عرض الإيصال{p.proof_name ? ` (${p.proof_name})` : ''}
-                        </button>
-                      ) : <span className="muted">بدون إيصال</span>}
-                    </td>
-                    <td>{p.notes ?? '—'}</td>
-                  </tr>
-                ))}
-                {filtered.length === 0 ? <tr><td colSpan={6} className="muted">لا معاملات مطابقة.</td></tr> : null}
-              </tbody>
-            </table>
+        {loading ? (
+          <p className="muted">جارٍ تحميل الدفعات…</p>
+        ) : filtered.length === 0 ? (
+          <EmptyState
+            icon={Receipt}
+            title="لا دفعات مطابقة"
+            hint={payments.length === 0 ? 'لم تُسجّل أي دفعة بعد — سجّلها من ملف الزبون (تبويب «الدفعات والتجديد»).' : 'جرّب تغيير البحث أو الفلتر.'}
+          />
+        ) : (
+          <div style={{ display: 'grid', gap: 10 }}>
+            {filtered.map((p) => (
+              <div className="tx-row" key={p.id}>
+                {p.tenants ? <Avatar name={p.tenants.name} size="sm" /> : null}
+                <div style={{ minWidth: 0 }}>
+                  {p.tenants ? (
+                    <Link href={`/tenants/${p.tenants.slug}`} style={{ fontWeight: 800, color: 'var(--text)' }}>{p.tenants.name}</Link>
+                  ) : (
+                    <span className="muted">زبون محذوف</span>
+                  )}
+                  <div className="small faint">
+                    {fmtDate(p.paid_at)}
+                    {p.notes ? <> · {p.notes}</> : null}
+                  </div>
+                </div>
+                <span className="badge">{methodLabels[p.method] ?? p.method}</span>
+                <span style={{ flex: 1 }} />
+                <span className="tx-amount">{fmtIQD(Number(p.amount))}</span>
+                {p.proof_path ? (
+                  <button
+                    className="btn btn-sm"
+                    onClick={() => void openProof(p.proof_path!).catch((e) => setErr(String(e)))}
+                    title={p.proof_name ?? undefined}
+                  >
+                    <Eye size={15} /> الإيصال
+                  </button>
+                ) : (
+                  <span className="small faint">بدون إيصال</span>
+                )}
+              </div>
+            ))}
           </div>
         )}
       </section>

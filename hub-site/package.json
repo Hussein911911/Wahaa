@@ -11,7 +11,9 @@
     "cf:deploy": "opennextjs-cloudflare deploy"
   },
   "dependencies": {
+    "@fontsource-variable/cairo": "^6.0.0",
     "@supabase/supabase-js": "^2.49.4",
+    "lucide-react": "^1.98.0",
     "next": "^15.3.4",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"

@@ -1,15 +1,41 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
+import {
+  Activity, Banknote, Check, ChevronRight, CircleAlert, Cloud, CloudOff,
+  Database, Eye, ExternalLink, Globe, Lock, Mail, Pause, PencilLine, Phone,
+  Play, Server, Unlock,
+} from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { callProjectApi, openProof, setTenantBlocked } from '@/lib/actions';
-import { addMonths, daysLeft, fmtDate, fmtDateTime, fmtIQD } from '@/lib/format';
+import { addMonths, daysLeft, fmtDate, fmtIQD } from '@/lib/format';
 import {
-  methodLabels, planLabels, siteTypeLabels, stageLabels,
+  methodLabels, planLabels, siteTypeLabels,
   type CentralEvent, type PaymentTx, type Subscription, type Tenant,
 } from '@/lib/types';
+import {
+  Avatar, ConfirmModal, DeployBadge, EmptyState, PeriodProgress, ProjectBadge,
+  StageBadge, TimelineItem,
+} from '@/components/ui';
+
+type Tab = 'overview' | 'payments' | 'infra' | 'edit' | 'events';
+
+function Kv({ rows }: { rows: [string, ReactNode][] }) {
+  return (
+    <dl className="kv2">
+      {rows.map(([k, v], i) => (
+        <div key={i} style={{ display: 'contents' }}>
+          <dt>{k}</dt>
+          <dd>{v}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+const dash = (v: string | null | undefined) => (v && v.trim() !== '' ? v : <span className="faint">—</span>);
 
 export default function TenantDetailPage() {
   const params = useParams<{ slug: string }>();
@@ -24,6 +50,10 @@ export default function TenantDetailPage() {
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [tab, setTab] = useState<Tab>('overview');
+  const [cDeploy, setCDeploy] = useState(false);
+  const [cProject, setCProject] = useState(false);
+  const [cBlock, setCBlock] = useState(false);
 
   // تعديل الحقول
   const [edit, setEdit] = useState<Record<string, string>>({});
@@ -95,14 +125,21 @@ export default function TenantDetailPage() {
     void load();
   }, [load]);
 
-  if (loading) return <p className="muted">جارٍ التحميل…</p>;
+  if (loading) {
+    return (
+      <div style={{ textAlign: 'center', padding: '60px 0' }}>
+        <span className="spin lg dark" style={{ display: 'inline-block' }} />
+        <p className="muted" style={{ marginTop: 14 }}>جارٍ تحميل ملف الزبون…</p>
+      </div>
+    );
+  }
   if (!tenant) {
     return (
       <>
         <h1>الزبون غير موجود</h1>
-        <p className="muted">لا زبون بالـ slug <span dir="ltr">{slug}</span>.</p>
-        <Link href="/tenants">→ كل الزبائن</Link>
-        {err ? <p className="notice error">{err}</p> : null}
+        <p className="muted">لا يوجد زبون بالرابط <span dir="ltr">{slug}</span>.</p>
+        <Link className="btn" href="/tenants"><ChevronRight size={16} /> كل الزبائن</Link>
+        {err ? <p className="notice error"><CircleAlert /><span>{err}</span></p> : null}
       </>
     );
   }
@@ -164,7 +201,7 @@ export default function TenantDetailPage() {
       details: { slug: edit.slug },
     });
     setBusy(false);
-    setMsg('حُفظت التعديلات.');
+    setMsg('حُفظت التعديلات بنجاح.');
     if (edit.slug.trim() !== slug) router.push(`/tenants/${edit.slug.trim()}`);
     else await load();
   }
@@ -191,7 +228,7 @@ export default function TenantDetailPage() {
     const res = await callProjectApi({ action, tenant_id: tenant!.id });
     setBusy(false);
     if (res.ok) {
-      setMsg(action === 'pause' ? 'تم إيقاف المشروع وسُجل الحدث project_paused.' : 'استُعيد المشروع وسُجل الحدث project_restored.');
+      setMsg(action === 'pause' ? 'تم إيقاف داتابيس المشروع وسُجل الحدث project_paused.' : 'استُعيدت داتابيس المشروع وسُجل الحدث project_restored.');
       await load();
     } else {
       setErr(res.error ?? 'تعذّر تنفيذ العملية على المشروع.');
@@ -306,231 +343,534 @@ export default function TenantDetailPage() {
   }
 
   const left = daysLeft(sub?.current_period_end);
-  const field = (label: string, key: string, extra?: Record<string, unknown>) => (
-    <label key={key}>
-      {label}
+  const deployOff = tenant.deploy_status === 'stopped';
+  const projOff = tenant.project_status === 'paused';
+  const isBlocked = tenant.stage === 'blocked';
+  const totalPaid = payments.reduce((s, p) => s + Number(p.amount), 0);
+
+  const field = (label: string, key: string, hint?: string | null, extra?: Record<string, unknown>) => (
+    <label className="field" key={key}>
+      <span className="lbl">{label}</span>
       <input value={edit[key] ?? ''} onChange={(e) => setEdit({ ...edit, [key]: e.target.value })} {...extra} />
+      {hint ? <span className="hint">{hint}</span> : null}
     </label>
   );
 
+  const TABS: { id: Tab; label: string; Icon: typeof Server }[] = [
+    { id: 'overview', label: 'نظرة عامة', Icon: Globe },
+    { id: 'payments', label: 'الدفعات والتجديد', Icon: Banknote },
+    { id: 'infra', label: 'البنية والنشر', Icon: Server },
+    { id: 'edit', label: 'تعديل البيانات', Icon: PencilLine },
+    { id: 'events', label: 'الأحداث', Icon: Activity },
+  ];
+
   return (
     <>
-      <p><Link href="/tenants">→ كل الزبائن</Link></p>
-      <h1>
-        {tenant.name} <span className="muted small" dir="ltr">({tenant.slug})</span>{' '}
-        <span className={`badge ${tenant.stage}`}>{stageLabels[tenant.stage]}</span>{' '}
-        <span className={`badge ${tenant.project_status === 'paused' ? 'paused' : ''}`}>
-          {tenant.project_status === 'paused' ? 'مشروع موقوف' : 'مشروع يعمل'}
-        </span>
-      </h1>
-      <p className="muted">
-        الهاتف: <span dir="ltr">{tenant.owner_phone ?? '—'}</span> · البريد: <span dir="ltr">{tenant.owner_email ?? '—'}</span>
-      </p>
+      <Link href="/tenants" className="back-link"><ChevronRight /> كل الزبائن</Link>
 
-      {msg ? <p className="notice">{msg}</p> : null}
-      {err ? <p className="notice error">{err}</p> : null}
-
-      <div className="grid2">
-        <section className="card">
-          <h2>الاشتراك</h2>
-          {sub ? (
-            <dl className="kv">
-              <dt>الفئة</dt><dd>{planLabels[sub.plan]} ({sub.plan})</dd>
-              <dt>الحالة</dt><dd>{sub.status}</dd>
-              <dt>بداية الفترة</dt><dd>{fmtDate(sub.current_period_start)}</dd>
-              <dt>نهاية الفترة</dt><dd>{fmtDate(sub.current_period_end)} {left !== null ? <span className="muted">({left > 0 ? `بعد ${left} يوم` : left === 0 ? 'اليوم' : 'منتهٍ'})</span> : null}</dd>
-            </dl>
-          ) : (
-            <p className="muted">لا اشتراك مسجل.</p>
-          )}
-          <div className="row">
-            <button className={`btn ${tenant.stage === 'blocked' ? '' : 'danger'}`} disabled={busy} onClick={() => void toggleBlock()}>
-              {tenant.stage === 'blocked' ? 'تفعيل الزبون' : 'سدّ الزبون'}
-            </button>
+      {/* ── رأس ملف الزبون ── */}
+      <section className="card" style={{ padding: 22 }}>
+        <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+          <Avatar name={tenant.name} size="lg" />
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <h1 style={{ fontSize: 24, marginBottom: 2 }}>
+              {tenant.name} <span className="faint small" dir="ltr">({tenant.slug})</span>
+            </h1>
+            <p className="muted small" style={{ marginBottom: 9 }}>
+              {siteTypeLabels[tenant.site_type] ?? tenant.site_type}
+              {tenant.domain ? <> · <span dir="ltr">{tenant.domain}</span></> : null}
+              {' '}· أُضيف {fmtDate(tenant.created_at)}
+            </p>
+            <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
+              <StageBadge stage={tenant.stage} />
+              <DeployBadge status={tenant.deploy_status} />
+              <ProjectBadge status={tenant.project_status} />
+            </div>
           </div>
-        </section>
-
-        <section className="card">
-          <h2>البنية والمشروع</h2>
-          <dl className="kv">
-            <dt>العزل</dt><dd dir="ltr">{tenant.isolation}</dd>
-            <dt>Project Ref</dt><dd dir="ltr">{tenant.project_ref ?? '—'}</dd>
-            <dt>Project URL</dt><dd dir="ltr">{tenant.project_url ?? '—'}</dd>
-            <dt>Bucket</dt><dd dir="ltr">{tenant.storage_bucket ?? '—'}</dd>
-            <dt>المزود</dt><dd dir="ltr">{tenant.provider ?? '—'}</dd>
-            <dt>نشر Cloudflare</dt>
-            <dd dir="ltr">
-              {tenant.deploy_project ?? '—'} ({tenant.deploy_type ?? 'pages'})
-              {tenant.deploy_url ? <> · {tenant.deploy_url}</> : null}
-            </dd>
-            <dt>حالة الواجهة</dt>
-            <dd>
-              <span className={`badge ${tenant.deploy_status === 'stopped' ? 'blocked' : 'active'}`}>
-                {tenant.deploy_status === 'stopped' ? 'الواجهة موقوفة' : 'الواجهة تعمل'}
-              </span>
-            </dd>
-          </dl>
-          <div className="row">
-            <button className="btn danger" disabled={busy} onClick={() => void toggleDeploy()}>
-              {tenant.deploy_status === 'stopped' ? 'تفعيل الواجهة (استعادة النشر)' : 'إيقاف الواجهة (Cloudflare)'}
-            </button>
-            <button className="btn" disabled={busy} onClick={() => void toggleProject()}>
-              {tenant.project_status === 'paused' ? 'تفعيل المشروع (restore)' : 'إيقاف المشروع (pause)'}
-            </button>
-          </div>
-          <p className="muted small">
-            إيقاف الواجهة يستبدل نشر Cloudflare بصفحة «موقوف مؤقتاً» ويعطّل النشر التلقائي من Git مؤقتاً — داتابيس الزبون وبياناته سليمة،
-            والاستعادة ترجع آخر نشر ناجح. الإيقاف الفيزيائي للداتابيس منفصل (لمشروع معزول فقط). كلاهما عبر /api/project بتوكنات السيرفر؛
-            إن غاب أي توكن ستظهر رسالة تعذّر بأمان دون أي تغيير.
-          </p>
-        </section>
-      </div>
-
-      <section className="card">
-        <h2>تعديل كل الحقول</h2>
-        <div className="form" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>
-          {field('الاسم', 'name')}
-          {field('Slug', 'slug', { dir: 'ltr' })}
-          <label>نوع الموقع
-            <select value={edit.site_type} onChange={(e) => setEdit({ ...edit, site_type: e.target.value })}>
-              <option value="restaurant">مطعم / كافيه — {siteTypeLabels.restaurant}</option>
-              <option value="store">متجر — {siteTypeLabels.store}</option>
-              <option value="website">موقع — {siteTypeLabels.website}</option>
-              <option value="other">أخرى</option>
-            </select>
-          </label>
-          {field('الدومين', 'domain', { dir: 'ltr' })}
-          {field('إيميل المالك', 'owner_email', { dir: 'ltr', type: 'email' })}
-          {field('هاتف الزبون', 'owner_phone', { dir: 'ltr' })}
-          <label>العزل
-            <select value={edit.isolation} onChange={(e) => setEdit({ ...edit, isolation: e.target.value })}>
-              <option value="siloed">معزول (siloed)</option>
-              <option value="shared">مشترك (shared)</option>
-            </select>
-          </label>
-          {field('Storage Bucket', 'storage_bucket', { dir: 'ltr' })}
-          {field('Project Ref', 'project_ref', { dir: 'ltr' })}
-          {field('Project URL', 'project_url', { dir: 'ltr' })}
-          {field('المستودع', 'repo_url', { dir: 'ltr' })}
-          {field('المزود', 'provider', { dir: 'ltr' })}
-          {field('Endpoint', 'api_endpoint', { dir: 'ltr' })}
-          {field('CDN', 'cdn_url', { dir: 'ltr' })}
-          <label>نوع نشر Cloudflare
-            <select value={edit.deploy_type ?? 'pages'} onChange={(e) => setEdit({ ...edit, deploy_type: e.target.value })}>
-              <option value="pages">Cloudflare Pages</option>
-              <option value="worker">Cloudflare Worker (إيقاف الواجهة غير مدعوم بعد)</option>
-            </select>
-          </label>
-          {field('مشروع Cloudflare (Deploy Project)', 'deploy_project', { dir: 'ltr' })}
-          {field('رابط الموقع المنشور (Deploy URL)', 'deploy_url', { dir: 'ltr' })}
-          <label>ملاحظات إدارية
-            <textarea value={edit.notes} onChange={(e) => setEdit({ ...edit, notes: e.target.value })} />
-          </label>
         </div>
-        <h3 style={{ marginTop: 18 }}>الاشتراك</h3>
-        <div className="form" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>
-          <label>الفئة
-            <select value={editPlan} onChange={(e) => setEditPlan(e.target.value)}>
-              <option value="basic">أساسية</option>
-              <option value="standard">معيارية</option>
-              <option value="premium">مميزة</option>
-            </select>
-          </label>
-          <label>حالة الاشتراك
-            <select value={editSubStatus} onChange={(e) => setEditSubStatus(e.target.value)}>
-              <option value="active">نشط</option>
-              <option value="blocked">مسدود</option>
-              <option value="paused">موقوف</option>
-            </select>
-          </label>
-          <label>نهاية الفترة الحالية
-            <input type="date" dir="ltr" value={editPeriodEnd} onChange={(e) => setEditPeriodEnd(e.target.value)} />
-          </label>
+
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 15 }}>
+          {tenant.owner_phone ? (
+            <a className="chip-contact" href={`tel:${tenant.owner_phone}`}><Phone /> <span dir="ltr">{tenant.owner_phone}</span></a>
+          ) : null}
+          {tenant.owner_email ? (
+            <a className="chip-contact" href={`mailto:${tenant.owner_email}`}><Mail /> <span dir="ltr">{tenant.owner_email}</span></a>
+          ) : null}
+          {tenant.domain ? (
+            <a className="chip-contact" href={`https://${tenant.domain}`} target="_blank" rel="noreferrer"><Globe /> <span dir="ltr">{tenant.domain}</span></a>
+          ) : null}
+          {tenant.deploy_url ? (
+            <a className="chip-contact" href={tenant.deploy_url} target="_blank" rel="noreferrer"><ExternalLink /> فتح الموقع المنشور</a>
+          ) : null}
         </div>
-        <div className="row">
-          <button className="btn primary" disabled={busy} onClick={() => void saveAll()}>
-            حفظ التعديلات
+
+        <div className="gold-line" style={{ marginTop: 18 }} />
+        {sub ? (
+          <PeriodProgress start={sub.current_period_start} end={sub.current_period_end} />
+        ) : (
+          <p className="muted small" style={{ margin: 0 }}>لا اشتراك مسجل لهذا الزبون بعد.</p>
+        )}
+
+        <div className="row" style={{ marginTop: 18 }}>
+          <button className="btn btn-primary" onClick={() => setTab('payments')}>
+            <Banknote /> تسجيل دفعة جديدة
+          </button>
+          <button className={`btn ${deployOff ? 'btn-primary' : 'btn-danger'}`} disabled={busy} onClick={() => setCDeploy(true)}>
+            {deployOff ? <><Cloud /> تفعيل الواجهة</> : <><CloudOff /> إيقاف الواجهة</>}
+          </button>
+          <button className={`btn ${isBlocked ? '' : 'btn-danger'}`} disabled={busy} onClick={() => setCBlock(true)}>
+            {isBlocked ? <><Unlock /> تفعيل الزبون</> : <><Lock /> سدّ الزبون</>}
           </button>
         </div>
+        {left !== null && left <= 7 && !isBlocked ? (
+          <p className="small" style={{ color: 'var(--warn)', marginTop: 10, marginBottom: 0 }}>
+            تنبيه: اشتراك هذا الزبون ينتهي قريباً ({left === 0 ? 'اليوم' : left < 0 ? `منذ ${Math.abs(left)} يوم` : `بعد ${left} يوم`}) — سجّل دفعة لتجديده قبل الانتهاء.
+          </p>
+        ) : null}
       </section>
 
-      <section className="card">
-        <h2>سجل دفعة جديدة بإيصال + تجديد</h2>
-        <form className="form" onSubmit={recordPayment} style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
-          <label>المبلغ (دينار) *
-            <input type="number" min="0" step="0.01" required value={payAmount} onChange={(e) => setPayAmount(e.target.value)} placeholder="50000" />
-          </label>
-          <label>طريقة الدفع
-            <select value={payMethod} onChange={(e) => setPayMethod(e.target.value)}>
-              {(Object.entries(methodLabels) as [string, string][]).map(([v, l]) => (
-                <option key={v} value={v}>{l}</option>
-              ))}
-            </select>
-          </label>
-          <label>تاريخ الدفع
-            <input type="date" dir="ltr" value={payDate} onChange={(e) => setPayDate(e.target.value)} />
-          </label>
-          <label>مدة التجديد
-            <select value={payMonths} onChange={(e) => setPayMonths(Number(e.target.value))}>
-              {[1, 3, 6, 12].map((m) => (
-                <option key={m} value={m}>{m} {m === 1 ? 'شهر' : 'أشهر'}</option>
-              ))}
-            </select>
-          </label>
-          <label>إيصال (صورة أو PDF — يُحفظ ببكت payment-proofs الخاص)
-            <input type="file" accept="image/*,application/pdf" onChange={(e) => setProofFile(e.target.files?.[0] ?? null)} />
-          </label>
-          <label>ملاحظات
-            <input value={payNotes} onChange={(e) => setPayNotes(e.target.value)} />
-          </label>
+      {msg ? <p className="notice"><Check /><span>{msg}</span></p> : null}
+      {err ? <p className="notice error"><CircleAlert /><span>{err}</span></p> : null}
+
+      {/* ── التبويبات ── */}
+      <div className="tabs-bar" role="tablist">
+        {TABS.map(({ id, label, Icon }) => (
+          <button key={id} type="button" role="tab" aria-selected={tab === id} className={`tab-btn${tab === id ? ' active' : ''}`} onClick={() => setTab(id)}>
+            <Icon /> {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'overview' && (
+        <div className="grid-main-side">
+          <div>
+            <section className="card">
+              <div className="card-head">
+                <div>
+                  <h2>بيانات الزبون</h2>
+                  <p className="sub">بيانات التواصل والهوية المسجلة بالمنصة</p>
+                </div>
+                <button className="btn btn-sm" onClick={() => setTab('edit')}><PencilLine size={15} /> تعديل</button>
+              </div>
+              <Kv rows={[
+                ['الاسم', tenant.name],
+                ['الرابط (slug)', <span dir="ltr">{tenant.slug}</span>],
+                ['نوع الموقع', siteTypeLabels[tenant.site_type] ?? tenant.site_type],
+                ['الدومين', dash(tenant.domain)],
+                ['إيميل المالك', tenant.owner_email ? <span dir="ltr">{tenant.owner_email}</span> : dash(null)],
+                ['هاتف الزبون', tenant.owner_phone ? <span dir="ltr">{tenant.owner_phone}</span> : dash(null)],
+                ['نوع العزل', tenant.isolation === 'siloed' ? 'معزول — مشروع Supabase خاص بالزبون' : 'مشترك'],
+                ['ملاحظات', dash(tenant.notes)],
+              ]} />
+            </section>
+
+            <section className="card">
+              <div className="card-head">
+                <div>
+                  <h2>الاشتراك الحالي</h2>
+                  <p className="sub">الفئة والفترة الحالية وحالته بالمنصة</p>
+                </div>
+                <button className="btn btn-sm" onClick={() => setTab('payments')}><Banknote size={15} /> الدفعات</button>
+              </div>
+              {sub ? (
+                <Kv rows={[
+                  ['الفئة', <><span className="badge b-gold">{planLabels[sub.plan]}</span> <span className="faint small" dir="ltr">({sub.plan})</span></>],
+                  ['حالة الاشتراك', sub.status === 'active' ? 'نشط' : sub.status === 'blocked' ? 'مسدود' : 'موقوف'],
+                  ['مرحلة الفوترة', <StageBadge stage={tenant.stage} />],
+                  ['بداية الفترة', fmtDate(sub.current_period_start)],
+                  ['نهاية الفترة', fmtDate(sub.current_period_end)],
+                  ['مجموع مدفوعاته', fmtIQD(totalPaid)],
+                ]} />
+              ) : (
+                <p className="muted">لا اشتراك مسجل لهذا الزبون.</p>
+              )}
+            </section>
+          </div>
+
+          <div>
+            <section className="card">
+              <div className="card-head">
+                <div>
+                  <h2><Server /> البنية والنشر — باختصار</h2>
+                  <p className="sub">التفاصيل وأزرار التحكم بتبويب «البنية والنشر»</p>
+                </div>
+              </div>
+              <Kv rows={[
+                ['مستودع الكود', tenant.repo_url ? <span dir="ltr">{tenant.repo_url}</span> : dash(null)],
+                ['مشروع Supabase', tenant.project_ref ? <span dir="ltr">{tenant.project_ref}</span> : dash(null)],
+                ['نشر Cloudflare', tenant.deploy_project ? <><span dir="ltr">{tenant.deploy_project}</span> <span className="faint small">({tenant.deploy_type})</span></> : dash(null)],
+                ['حالة الواجهة', <DeployBadge status={tenant.deploy_status} />],
+                ['حالة الداتابيس', <ProjectBadge status={tenant.project_status} />],
+              ]} />
+              <div className="row">
+                <button className="btn btn-sm" onClick={() => setTab('infra')}>فتح تبويب البنية والنشر <ChevronRight size={15} style={{ transform: 'rotate(180deg)' }} /></button>
+              </div>
+            </section>
+
+            <section className="card">
+              <div className="card-head">
+                <div>
+                  <h2><Activity /> آخر أحداث الزبون</h2>
+                </div>
+                <button className="btn btn-sm btn-ghost" onClick={() => setTab('events')}>الكل</button>
+              </div>
+              {events.length === 0 ? (
+                <p className="muted" style={{ margin: 0 }}>لا أحداث بعد.</p>
+              ) : (
+                <div className="timeline">
+                  {events.slice(0, 5).map((ev) => <TimelineItem key={ev.id} ev={ev} showTenant={false} />)}
+                </div>
+              )}
+            </section>
+          </div>
+        </div>
+      )}
+
+      {tab === 'payments' && (
+        <>
+          <section className="card">
+            <div className="card-head">
+              <div>
+                <h2><Banknote /> تسجيل دفعة جديدة</h2>
+                <p className="sub">عند تسجيل الدفعة يُجدَّد الاشتراك تلقائياً (من نهاية الفترة الحالية أو من اليوم — أيهما أحدث) ويُفعَّل الزبون.</p>
+              </div>
+            </div>
+            <form onSubmit={recordPayment}>
+              <div className="form-grid">
+                <label className="field">
+                  <span className="lbl">المبلغ بالدينار *</span>
+                  <input type="number" min="0" step="0.01" required value={payAmount} onChange={(e) => setPayAmount(e.target.value)} placeholder="50000" />
+                </label>
+                <label className="field">
+                  <span className="lbl">طريقة الدفع</span>
+                  <select value={payMethod} onChange={(e) => setPayMethod(e.target.value)}>
+                    {(Object.entries(methodLabels) as [string, string][]).map(([v, l]) => (
+                      <option key={v} value={v}>{l}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field">
+                  <span className="lbl">تاريخ الدفع</span>
+                  <input type="date" dir="ltr" value={payDate} onChange={(e) => setPayDate(e.target.value)} />
+                </label>
+                <label className="field">
+                  <span className="lbl">مدة التجديد</span>
+                  <select value={payMonths} onChange={(e) => setPayMonths(Number(e.target.value))}>
+                    {[1, 3, 6, 12].map((m) => (
+                      <option key={m} value={m}>{m} {m === 1 ? 'شهر' : 'أشهر'}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field">
+                  <span className="lbl">إيصال الدفع (اختياري)</span>
+                  <input type="file" accept="image/*,application/pdf" onChange={(e) => setProofFile(e.target.files?.[0] ?? null)} />
+                  <span className="hint">صورة أو PDF — يُحفظ بباكت خاص للإدارة فقط، ويُفتح برابط آمن مؤقت.</span>
+                </label>
+                <label className="field">
+                  <span className="lbl">ملاحظات</span>
+                  <input value={payNotes} onChange={(e) => setPayNotes(e.target.value)} placeholder="مثال: حوالة مصرف الرافدين" />
+                </label>
+              </div>
+              <div className="row">
+                <button className="btn btn-primary btn-lg" disabled={busy} type="submit">
+                  {busy ? <><span className="spin" /> جارٍ الحفظ…</> : <><Banknote /> تسجيل الدفعة وتجديد الاشتراك</>}
+                </button>
+              </div>
+            </form>
+          </section>
+
+          <section className="card">
+            <div className="card-head">
+              <div>
+                <h2>معاملات الزبون</h2>
+                <p className="sub">مجموع ما دفعه: <b style={{ color: 'var(--green)' }}>{fmtIQD(totalPaid)}</b> · {payments.length} عملية</p>
+              </div>
+            </div>
+            {payments.length === 0 ? (
+              <EmptyState icon={Banknote} title="لا دفعات بعد" hint="سجّل أول دفعة من النموذج أعلاه." />
+            ) : (
+              <div style={{ display: 'grid', gap: 10 }}>
+                {payments.map((p) => (
+                  <div className="tx-row" key={p.id}>
+                    <div>
+                      <div className="tx-amount">{fmtIQD(Number(p.amount))}</div>
+                      <div className="small faint">{fmtDate(p.paid_at)}</div>
+                    </div>
+                    <span className="badge">{methodLabels[p.method] ?? p.method}</span>
+                    {p.notes ? <span className="small muted">{p.notes}</span> : null}
+                    <span style={{ flex: 1 }} />
+                    {p.proof_path ? (
+                      <button className="btn btn-sm" onClick={() => void openProof(p.proof_path!).catch((e) => setErr(String(e)))}>
+                        <Eye size={15} /> عرض الإيصال
+                      </button>
+                    ) : (
+                      <span className="small faint">بدون إيصال</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </>
+      )}
+
+      {tab === 'infra' && (
+        <>
+          <section className="card">
+            <div className="card-head">
+              <div>
+                <h2><Cloud /> نشر الواجهة على Cloudflare</h2>
+                <p className="sub">هنا تتحكم بما يراه زوّار الموقع فعلياً — بدون لمس داتابيس الزبون</p>
+              </div>
+              <DeployBadge status={tenant.deploy_status} />
+            </div>
+            <Kv rows={[
+              ['نوع النشر', tenant.deploy_type === 'worker' ? 'Cloudflare Worker' : 'Cloudflare Pages'],
+              ['اسم مشروع Cloudflare', tenant.deploy_project ? <span dir="ltr">{tenant.deploy_project}</span> : dash(null)],
+              ['رابط الموقع المنشور', tenant.deploy_url ? (
+                <a href={tenant.deploy_url} target="_blank" rel="noreferrer"><span dir="ltr">{tenant.deploy_url}</span> <ExternalLink size={13} style={{ verticalAlign: -2 }} /></a>
+              ) : dash(null)],
+              ['آخر نشر ناجح محفوظ', tenant.deploy_last_good_id ? <span dir="ltr" className="small">{tenant.deploy_last_good_id}</span> : <span className="faint small">يُحفظ تلقائياً عند أول إيقاف</span>],
+            ]} />
+            <div className="gold-line" />
+            <ul className="explain-list">
+              <li><Check /> <span><b style={{ color: 'var(--text)' }}>عند الإيقاف:</b> تظهر للزوار صفحة «الموقع موقوف مؤقتاً» بدل موقع الزبون، ويُعطَّل النشر التلقائي من Git حتى لا يرجع الموقع وحده.</span></li>
+              <li><Check /> <span><b style={{ color: 'var(--text)' }}>عند التفعيل:</b> يرجع فوراً آخر نشر ناجح للموقع كما كان.</span></li>
+              <li><Check /> <span><b style={{ color: 'var(--text)' }}>البيانات:</b> داتابيس الزبون وملفاته لا تُمس أبداً بهذه العملية.</span></li>
+            </ul>
+            <div className="row">
+              <button className={`btn btn-lg ${deployOff ? 'btn-primary' : 'btn-danger'}`} disabled={busy} onClick={() => setCDeploy(true)}>
+                {deployOff ? <><Cloud /> تفعيل الواجهة (استعادة النشر)</> : <><CloudOff /> إيقاف الواجهة عن الزوار</>}
+              </button>
+            </div>
+            <p className="small faint" style={{ marginTop: 10 }}>
+              يعمل حالياً لمشاريع Cloudflare Pages — اسم المشروع تُعبّيه من تبويب «تعديل البيانات».
+              بدون اسم مشروع أو بدون توكن كلودفلير بالسيرفر، يرد الزر برسالة واضحة ولا يتغيّر شيء.
+            </p>
+          </section>
+
+          <section className="card danger-zone">
+            <div className="card-head">
+              <div>
+                <h2 style={{ color: '#fecaca' }}><Database /> داتابيس الزبون (Supabase)</h2>
+                <p className="sub">إيقاف فيزيائي كامل للمشروع — استخدمه فقط مع الزبائن المعزولين الممتنعين عن الدفع</p>
+              </div>
+              <ProjectBadge status={tenant.project_status} />
+            </div>
+            <Kv rows={[
+              ['نوع العزل', tenant.isolation === 'siloed' ? 'معزول — مشروع خاص بالزبون' : 'مشترك'],
+              ['Project Ref', tenant.project_ref ? <span dir="ltr">{tenant.project_ref}</span> : dash(null)],
+              ['Project URL', tenant.project_url ? <span dir="ltr">{tenant.project_url}</span> : dash(null)],
+              ['Storage Bucket', tenant.storage_bucket ? <span dir="ltr">{tenant.storage_bucket}</span> : dash(null)],
+              ['المزوّد', dash(tenant.provider)],
+              ['مستودع الكود (Repo)', tenant.repo_url ? <span dir="ltr">{tenant.repo_url}</span> : dash(null)],
+              ['API Endpoint', tenant.api_endpoint ? <span dir="ltr">{tenant.api_endpoint}</span> : dash(null)],
+              ['CDN', tenant.cdn_url ? <span dir="ltr">{tenant.cdn_url}</span> : dash(null)],
+            ]} />
+            <div className="gold-line" />
+            <ul className="explain-list">
+              <li><Check /> <span><b style={{ color: 'var(--text)' }}>الإيقاف الفيزيائي (pause)</b> يوقف مشروع Supabase كاملاً: الموقع يتعطل من الداخل وتتوقف قاعدة البيانات — لمشروع معزول فقط.</span></li>
+              <li><Check /> <span><b style={{ color: 'var(--text)' }}>الاستعادة (restore)</b> تُرجع المشروع للعمل كما كان، والبيانات محفوظة.</span></li>
+            </ul>
+            <div className="row">
+              <button className={`btn ${projOff ? 'btn-primary' : 'btn-danger'}`} disabled={busy} onClick={() => setCProject(true)}>
+                {projOff ? <><Play /> استعادة الداتابيس (restore)</> : <><Pause /> إيقاف الداتابيس فعلياً (pause)</>}
+              </button>
+            </div>
+            <p className="small faint" style={{ marginTop: 10 }}>
+              يحتاج توكن Supabase بصلاحية إدارة المشاريع محفوظاً بسيرفر الهب. بدون التوكن يرد الزر بتعذّر آمن دون أي تغيير.
+            </p>
+          </section>
+        </>
+      )}
+
+      {tab === 'edit' && (
+        <section className="card">
+          <div className="card-head">
+            <div>
+              <h2><PencilLine /> تعديل البيانات</h2>
+              <p className="sub">كل حقول الزبون بمكان واحد — الحقول الفارغة تُحفظ فارغة</p>
+            </div>
+          </div>
+
+          <h3 style={{ color: 'var(--gold)' }}>الهوية والتواصل</h3>
+          <div className="form-grid">
+            {field('اسم الزبون', 'name')}
+            {field('الرابط (Slug)', 'slug', 'يُستعمل برابط صفحة الزبون — أحرف إنجليزية صغيرة وشرطات. تغييره ينقل الصفحة.', { dir: 'ltr' })}
+            <label className="field">
+              <span className="lbl">نوع الموقع</span>
+              <select value={edit.site_type} onChange={(e) => setEdit({ ...edit, site_type: e.target.value })}>
+                <option value="restaurant">مطعم / كافيه</option>
+                <option value="store">متجر</option>
+                <option value="website">موقع</option>
+                <option value="other">أخرى</option>
+              </select>
+            </label>
+            {field('الدومين', 'domain', null, { dir: 'ltr' })}
+            {field('إيميل المالك', 'owner_email', null, { dir: 'ltr', type: 'email' })}
+            {field('هاتف الزبون', 'owner_phone', null, { dir: 'ltr' })}
+          </div>
+
+          <h3 style={{ color: 'var(--gold)', marginTop: 22 }}>الاشتراك</h3>
+          <div className="form-grid">
+            <label className="field">
+              <span className="lbl">فئة الاشتراك</span>
+              <select value={editPlan} onChange={(e) => setEditPlan(e.target.value)}>
+                <option value="basic">أساسية</option>
+                <option value="standard">معيارية</option>
+                <option value="premium">مميزة</option>
+              </select>
+            </label>
+            <label className="field">
+              <span className="lbl">حالة الاشتراك</span>
+              <select value={editSubStatus} onChange={(e) => setEditSubStatus(e.target.value)}>
+                <option value="active">نشط</option>
+                <option value="blocked">مسدود</option>
+                <option value="paused">موقوف</option>
+              </select>
+              <span className="hint">«مسدود» هنا يزامن مرحلة الزبون تلقائياً إلى مسدود.</span>
+            </label>
+            <label className="field">
+              <span className="lbl">نهاية الفترة الحالية</span>
+              <input type="date" dir="ltr" value={editPeriodEnd} onChange={(e) => setEditPeriodEnd(e.target.value)} />
+            </label>
+          </div>
+
+          <h3 style={{ color: 'var(--gold)', marginTop: 22 }}>البنية — مشروع Supabase (للتوثيق)</h3>
+          <div className="form-grid">
+            <label className="field">
+              <span className="lbl">نوع العزل</span>
+              <select value={edit.isolation} onChange={(e) => setEdit({ ...edit, isolation: e.target.value })}>
+                <option value="siloed">معزول (siloed) — مشروع خاص بالزبون</option>
+                <option value="shared">مشترك (shared)</option>
+              </select>
+              <span className="hint">الإيقاف الفيزيائي للداتابيس يعمل للمعزول فقط.</span>
+            </label>
+            {field('Project Ref', 'project_ref', null, { dir: 'ltr' })}
+            {field('Project URL', 'project_url', null, { dir: 'ltr' })}
+            {field('Storage Bucket', 'storage_bucket', null, { dir: 'ltr' })}
+            {field('مستودع الكود (Repo)', 'repo_url', null, { dir: 'ltr' })}
+            {field('المزوّد', 'provider', null, { dir: 'ltr' })}
+            {field('API Endpoint', 'api_endpoint', null, { dir: 'ltr' })}
+            {field('CDN', 'cdn_url', null, { dir: 'ltr' })}
+          </div>
+
+          <h3 style={{ color: 'var(--gold)', marginTop: 22 }}>النشر على Cloudflare (لزر إيقاف الواجهة)</h3>
+          <div className="form-grid">
+            <label className="field">
+              <span className="lbl">نوع نشر Cloudflare</span>
+              <select value={edit.deploy_type ?? 'pages'} onChange={(e) => setEdit({ ...edit, deploy_type: e.target.value })}>
+                <option value="pages">Cloudflare Pages</option>
+                <option value="worker">Cloudflare Worker (إيقاف الواجهة غير مدعوم بعد)</option>
+              </select>
+              <span className="hint">مواقع الزبائن (مطاعم/متاجر/صيدليات) تُنشر على Pages عادة.</span>
+            </label>
+            {field('اسم مشروع Cloudflare', 'deploy_project', 'الاسم بالضبط كما هو بلوحة Cloudflare — هذا ما يبحث عنه زر الإيقاف.', { dir: 'ltr' })}
+            {field('رابط الموقع المنشور', 'deploy_url', null, { dir: 'ltr' })}
+          </div>
+
+          <h3 style={{ color: 'var(--gold)', marginTop: 22 }}>ملاحظات إدارية</h3>
+          <div className="form-grid">
+            <label className="field" style={{ gridColumn: '1 / -1' }}>
+              <span className="lbl">ملاحظات داخلية</span>
+              <textarea value={edit.notes ?? ''} onChange={(e) => setEdit({ ...edit, notes: e.target.value })} placeholder="لا تظهر للزبون أبداً…" />
+            </label>
+          </div>
+
           <div className="row">
-            <button className="btn primary" disabled={busy} type="submit">
-              {busy ? 'جارٍ الحفظ…' : 'تسجيل الدفعة والتجديد'}
+            <button className="btn btn-primary btn-lg" disabled={busy} onClick={() => void saveAll()}>
+              {busy ? <><span className="spin" /> جارٍ الحفظ…</> : <><Check /> حفظ كل التعديلات</>}
             </button>
           </div>
-        </form>
+        </section>
+      )}
 
-        <h3 style={{ marginTop: 20 }}>معاملات الزبون</h3>
-        <div className="table-wrap">
-          <table>
-            <thead><tr><th>التاريخ</th><th>المبلغ</th><th>الطريقة</th><th>الإيصال</th><th>ملاحظات</th></tr></thead>
-            <tbody>
-              {payments.map((p) => (
-                <tr key={p.id}>
-                  <td>{fmtDate(p.paid_at)}</td>
-                  <td>{fmtIQD(Number(p.amount))}</td>
-                  <td>{methodLabels[p.method] ?? p.method}</td>
-                  <td>
-                    {p.proof_path ? (
-                      <button className="btn small" onClick={() => void openProof(p.proof_path!).catch((e) => setErr(String(e)))}>
-                        عرض الإيصال
-                      </button>
-                    ) : <span className="muted">بدون إيصال</span>}
-                  </td>
-                  <td>{p.notes ?? '—'}</td>
-                </tr>
-              ))}
-              {payments.length === 0 ? <tr><td colSpan={5} className="muted">لا معاملات بعد.</td></tr> : null}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      {tab === 'events' && (
+        <section className="card">
+          <div className="card-head">
+            <div>
+              <h2><Activity /> أحداث الزبون</h2>
+              <p className="sub">كل ما حدث بهذا الملف — إنشاء، دفعات، تجديدات، إيقافات</p>
+            </div>
+          </div>
+          {events.length === 0 ? (
+            <EmptyState icon={Activity} title="لا أحداث بعد" hint="ستظهر هنا كل العمليات على هذا الزبون بالترتيب الزمني." />
+          ) : (
+            <div className="timeline">
+              {events.map((ev) => <TimelineItem key={ev.id} ev={ev} showTenant={false} />)}
+            </div>
+          )}
+        </section>
+      )}
 
-      <section className="card">
-        <h2>أحداث الزبون</h2>
-        {events.length === 0 ? (
-          <p className="muted">لا أحداث بعد.</p>
+      {/* ── مودالات التأكيد ── */}
+      <ConfirmModal
+        open={cDeploy}
+        danger={!deployOff}
+        icon={deployOff ? Cloud : CloudOff}
+        title={deployOff ? 'تفعيل واجهة الموقع؟' : 'إيقاف واجهة الموقع عن الزوار؟'}
+        body={deployOff ? (
+          <>
+            سيُستعاد آخر نشر ناجح لموقع <b style={{ color: 'var(--text)' }}>{tenant.name}</b> ويظهر للزوار من جديد،
+            ويُعاد تفعيل النشر التلقائي من Git.
+          </>
         ) : (
-          <ul className="events-list">
-            {events.map((ev) => (
-              <li key={ev.id}>
-                <div>{ev.message}</div>
-                <div className="muted small"><span dir="ltr">{ev.type}</span> · {fmtDateTime(ev.created_at)}</div>
-              </li>
-            ))}
-          </ul>
+          <>
+            ستظهر لزوار موقع <b style={{ color: 'var(--text)' }}>{tenant.name}</b> صفحة «الموقع موقوف مؤقتاً» بدل الموقع،
+            وسيُعطَّل النشر التلقائي من Git مؤقتاً.
+            <br />
+            داتابيس الزبون وبياناته تبقى سليمة بالكامل، والاستعادة فورية عند التفعيل.
+          </>
         )}
-      </section>
+        confirmLabel={deployOff ? 'نعم، فعّل الواجهة' : 'نعم، أوقف الواجهة'}
+        busy={busy}
+        onConfirm={() => { setCDeploy(false); void toggleDeploy(); }}
+        onCancel={() => setCDeploy(false)}
+      />
+
+      <ConfirmModal
+        open={cProject}
+        danger={!projOff}
+        icon={projOff ? Play : Pause}
+        title={projOff ? 'استعادة داتابيس المشروع؟' : 'إيقاف داتابيس المشروع فعلياً؟'}
+        body={projOff ? (
+          <>
+            سيُعاد تشغيل مشروع Supabase الخاص بـ <b style={{ color: 'var(--text)' }}>{tenant.name}</b> وترجع قاعدة بياناته للعمل.
+          </>
+        ) : (
+          <>
+            سيتوقف مشروع Supabase الخاص بـ <b style={{ color: 'var(--text)' }}>{tenant.name}</b> بالكامل (قاعدة البيانات والخدمات).
+            <br />
+            البيانات محفوظة ولن تُحذف، لكن الموقع سيتوقف من الداخل حتى الاستعادة. هذه العملية للزبائن المعزولين الممتنعين عن الدفع فقط.
+          </>
+        )}
+        confirmLabel={projOff ? 'نعم، استعد المشروع' : 'نعم، أوقف الداتابيس'}
+        busy={busy}
+        onConfirm={() => { setCProject(false); void toggleProject(); }}
+        onCancel={() => setCProject(false)}
+      />
+
+      <ConfirmModal
+        open={cBlock}
+        danger={!isBlocked}
+        icon={isBlocked ? Unlock : Lock}
+        title={isBlocked ? 'تفعيل الزبون؟' : 'سدّ الزبون؟'}
+        body={isBlocked ? (
+          <>
+            سيُفعَّل اشتراك <b style={{ color: 'var(--text)' }}>{tenant.name}</b> ويرجع لمرحلة «نشط» ويُسجَّل حدث بذلك.
+          </>
+        ) : (
+          <>
+            سيُعلَّم اشتراك <b style={{ color: 'var(--text)' }}>{tenant.name}</b> كمسدود ويُسجَّل حدث بذلك.
+            <br />
+            ملاحظة مهمة: السدّ هنا إداري بالهب فقط — لإطفاء الموقع فعلياً عن الزوار استخدم زر «إيقاف الواجهة» أعلاه.
+          </>
+        )}
+        confirmLabel={isBlocked ? 'نعم، فعّل الزبون' : 'نعم، سدّ الزبون'}
+        busy={busy}
+        onConfirm={() => { setCBlock(false); void toggleBlock(); }}
+        onCancel={() => setCBlock(false)}
+      />
     </>
   );
 }
