@@ -7,9 +7,19 @@ import { createClient } from '@supabase/supabase-js';
 const MANAGEMENT_TOKEN =
   process.env.SUPABASE_ACCESS_TOKEN || process.env.SUPABASE_MANAGEMENT_TOKEN || '';
 
-// GET: جاهزية التوكن فقط (قيمة منطقية — لا تُسرَّب القيمة نفسها)
+// توكن كلودفلير (سيرفر فقط) لإيقاف/استعادة نشر الواجهة: صلاحية Account · Pages · Edit
+const CF_API_TOKEN = process.env.CLOUDFLARE_API_TOKEN || '';
+const CF_ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID || '';
+const CF_READY = Boolean(CF_API_TOKEN && CF_ACCOUNT_ID);
+
+// GET: جاهزية التوكنات فقط (قيم منطقية — لا تُسرَّب القيم نفسها)
 export async function GET() {
-  return NextResponse.json({ ready: Boolean(MANAGEMENT_TOKEN), hasToken: Boolean(MANAGEMENT_TOKEN) });
+  return NextResponse.json({
+    ready: Boolean(MANAGEMENT_TOKEN),
+    hasToken: Boolean(MANAGEMENT_TOKEN),
+    cloudflareReady: CF_READY,
+    hasCloudflareToken: CF_READY,
+  });
 }
 
 function hubClientWithUserToken(userToken: string) {
@@ -56,7 +66,15 @@ type TenantRow = {
   isolation: string;
   project_ref: string | null;
   project_status: string;
+  deploy_type: string | null;
+  deploy_project: string | null;
+  deploy_url: string | null;
+  deploy_status: string | null;
+  deploy_last_good_id: string | null;
 } | null;
+
+const TENANT_COLS =
+  'id, slug, name, isolation, project_ref, project_status, deploy_type, deploy_project, deploy_url, deploy_status, deploy_last_good_id';
 
 async function markPaused(db: ReturnType<typeof hubClientWithUserToken>, t: NonNullable<TenantRow>, via: string) {
   await db.from('tenants').update({ project_status: 'paused' }).eq('id', t.id);
@@ -78,8 +96,196 @@ async function markRestored(db: ReturnType<typeof hubClientWithUserToken>, t: No
   });
 }
 
+// ─── Cloudflare: إيقاف/استعادة نشر الواجهة (Pages) ──────────────────────────
+// يوقف الواجهة المنشورة بصفحة توقف (Worker داخل مشروع Pages نفسه) دون لمس
+// داتابيس الزبون، ويعطّل النشر التلقائي من Git حتى لا يعيد الدفع إحياء الموقع،
+// ثم يستعيد آخر نشر ناجح عبر Rollback عند التفعيل.
+
+type CfEnvelope<T> = { success: boolean; errors?: { message?: string }[]; result?: T };
+
+async function cfFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const res = await fetch(`https://api.cloudflare.com/client/v4${path}`, {
+    ...init,
+    headers: { Authorization: `Bearer ${CF_API_TOKEN}`, ...(init.headers ?? {}) },
+  });
+  const data = (await res.json().catch(() => null)) as CfEnvelope<T> | null;
+  if (!res.ok || !data?.success) {
+    const msg = data?.errors?.map((e) => e.message).filter(Boolean).join('؛ ') || `HTTP ${res.status}`;
+    throw new Error(`Cloudflare API: ${msg}`);
+  }
+  return data.result as T;
+}
+
+function cfProjectPath(project: string) {
+  return `/accounts/${CF_ACCOUNT_ID}/pages/projects/${encodeURIComponent(project)}`;
+}
+
+type CfDeployment = {
+  id: string;
+  environment?: string;
+  latest_stage?: { status?: string };
+};
+
+type CfProject = {
+  production_branch?: string;
+  source?: { type?: string; config?: Record<string, unknown> } | null;
+};
+
+async function setAutoProdDeploy(project: string, enabled: boolean) {
+  const current = await cfFetch<CfProject>(cfProjectPath(project));
+  const source = current.source ?? { type: 'github' };
+  await cfFetch(cfProjectPath(project), {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      source: {
+        ...source,
+        config: { ...(source.config ?? {}), production_deployments_enabled: enabled },
+      },
+    }),
+  });
+  return current;
+}
+
+function escapeHtml(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
+}
+
+function suspendedWorkerJs(tenantName: string): string {
+  const html =
+    '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">' +
+    '<meta name="viewport" content="width=device-width, initial-scale=1">' +
+    '<title>موقوف مؤقتاً</title></head><body style="font-family:Tahoma,Arial,sans-serif;' +
+    'background:#0f1713;color:#edf3ee;min-height:100vh;margin:0;display:flex;align-items:center;' +
+    'justify-content:center;text-align:center;padding:24px">' +
+    `<main><h1>الموقع موقوف مؤقتاً</h1><p>تم إيقاف موقع ${escapeHtml(tenantName)} مؤقتاً من إدارة المنصة.</p>` +
+    '<p>يرجى مراجعة الإدارة لاستكمال الاشتراك.</p></main></body></html>';
+  return `export default { async fetch() { return new Response(${JSON.stringify(html)}, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } }); } };`;
+}
+
+async function deployStop(db: ReturnType<typeof hubClientWithUserToken>, t: NonNullable<TenantRow>) {
+  if (!CF_READY) {
+    return NextResponse.json(
+      { ok: false, error: 'تعذّر إيقاف الواجهة: توكن كلودفلير غير مضبوط على السيرفر (CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID). لم يُغيَّر شيء.' },
+      { status: 503 },
+    );
+  }
+  if ((t.deploy_type ?? 'pages') !== 'pages') {
+    return NextResponse.json(
+      { ok: false, error: 'إيقاف الواجهة حالياً مدعوم لمشاريع Cloudflare Pages فقط — هذا الزبون مضبوط كنوع نشر آخر.' },
+      { status: 400 },
+    );
+  }
+  const project = (t.deploy_project ?? '').trim();
+  if (!project) {
+    return NextResponse.json({ ok: false, error: 'لا اسم مشروع Cloudflare مسجل لهذا الزبون (deploy_project). عبّئه من ملف الزبون أولاً.' }, { status: 400 });
+  }
+  if (t.deploy_status === 'stopped') {
+    return NextResponse.json({ ok: true, already: true, slug: t.slug, project });
+  }
+
+  let autoDisabledHere = false;
+  try {
+    const deployments = await cfFetch<CfDeployment[]>(
+      `${cfProjectPath(project)}/deployments?env=production&per_page=5`,
+    );
+    const lastGood =
+      deployments.find((d) => d.latest_stage?.status === 'success') ?? deployments[0] ?? null;
+
+    const proj = await setAutoProdDeploy(project, false);
+    autoDisabledHere = true;
+    const branch = proj.production_branch || 'main';
+
+    const form = new FormData();
+    form.append('branch', branch);
+    form.append('manifest', '{}');
+    form.append('commit_dirty', 'false');
+    form.append(
+      '_worker.js',
+      new Blob([suspendedWorkerJs(t.name)], { type: 'application/javascript' }),
+      '_worker.js',
+    );
+    const created = await cfFetch<CfDeployment>(`${cfProjectPath(project)}/deployments`, {
+      method: 'POST',
+      body: form,
+    });
+
+    await db
+      .from('tenants')
+      .update({ deploy_status: 'stopped', deploy_last_good_id: lastGood?.id ?? null })
+      .eq('id', t.id);
+    await db.from('central_events').insert({
+      tenant_id: t.id,
+      type: 'deploy_stopped',
+      message: `أُوقفت واجهة الزبون ${t.name} (${t.slug}) المنشورة على Cloudflare (مشروع ${project})`,
+      details: { slug: t.slug, project, last_good_deployment: lastGood?.id ?? null, placeholder_deployment: created.id },
+    });
+    return NextResponse.json({ ok: true, slug: t.slug, project, placeholder_deployment: created.id });
+  } catch (e) {
+    if (autoDisabledHere) {
+      await setAutoProdDeploy(project, true).catch(() => undefined);
+    }
+    return NextResponse.json(
+      { ok: false, error: e instanceof Error ? e.message : 'فشل إيقاف الواجهة عبر Cloudflare API.' },
+      { status: 502 },
+    );
+  }
+}
+
+async function deployResume(db: ReturnType<typeof hubClientWithUserToken>, t: NonNullable<TenantRow>) {
+  if (!CF_READY) {
+    return NextResponse.json(
+      { ok: false, error: 'تعذّر تفعيل الواجهة: توكن كلودفلير غير مضبوط على السيرفر (CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID). لم يُغيَّر شيء.' },
+      { status: 503 },
+    );
+  }
+  const project = (t.deploy_project ?? '').trim();
+  if (!project) {
+    return NextResponse.json({ ok: false, error: 'لا اسم مشروع Cloudflare مسجل لهذا الزبون (deploy_project).' }, { status: 400 });
+  }
+  if (t.deploy_status !== 'stopped') {
+    return NextResponse.json({ ok: true, already: true, slug: t.slug, project });
+  }
+  if (!t.deploy_last_good_id) {
+    return NextResponse.json(
+      { ok: false, error: 'لا يوجد نشر أخير ناجح محفوظ للاسترجاع — أعد نشر الموقع يدوياً من لوحة Cloudflare ثم فعّل النشر من الهب.' },
+      { status: 400 },
+    );
+  }
+  try {
+    await cfFetch(`${cfProjectPath(project)}/deployments/${encodeURIComponent(t.deploy_last_good_id)}/rollback`, {
+      method: 'POST',
+    });
+    let warning: string | undefined;
+    try {
+      await setAutoProdDeploy(project, true);
+    } catch {
+      warning = 'استُعيد النشر، لكن تعذّر إعادة تفعيل النشر التلقائي من Git — فعّله من إعدادات مشروع كلودفلير عند الحاجة.';
+    }
+    await db.from('tenants').update({ deploy_status: 'live' }).eq('id', t.id);
+    await db.from('central_events').insert({
+      tenant_id: t.id,
+      type: 'deploy_restored',
+      message: `استُعيدت واجهة الزبون ${t.name} (${t.slug}) المنشورة على Cloudflare (مشروع ${project})`,
+      details: { slug: t.slug, project, restored_deployment: t.deploy_last_good_id },
+    });
+    return NextResponse.json({
+      ok: true,
+      slug: t.slug,
+      project,
+      ...(warning ? { warning } : {}),
+    });
+  } catch (e) {
+    return NextResponse.json(
+      { ok: false, error: e instanceof Error ? e.message : 'فشل استعادة الواجهة عبر Cloudflare API.' },
+      { status: 502 },
+    );
+  }
+}
+
 // POST { action: 'pause'|'restore', tenant_id?|slug?|project_ref? }
 // POST { action: 'pause_blocked' }  → إيقاف كل الزبائن المسدودين المعزولين دفعة واحدة
+// POST { action: 'deploy_stop'|'deploy_resume', tenant_id?|slug? } → إيقاف/استعادة واجهة Cloudflare Pages
 export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body || typeof body.action !== 'string') {
@@ -124,11 +330,24 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, paused, failed, count: paused.length });
   }
 
-  if (body.action !== 'pause' && body.action !== 'restore') {
-    return NextResponse.json({ ok: false, error: 'action يجب أن يكون pause أو restore أو pause_blocked.' }, { status: 400 });
+  if (body.action === 'deploy_stop' || body.action === 'deploy_resume') {
+    let dq = db.from('tenants').select(TENANT_COLS);
+    if (typeof body.tenant_id === 'string') dq = dq.eq('id', body.tenant_id);
+    else if (typeof body.slug === 'string') dq = dq.eq('slug', body.slug);
+    else return NextResponse.json({ ok: false, error: 'حدّد tenant_id أو slug.' }, { status: 400 });
+
+    const { data: dt, error: dErr } = await dq.maybeSingle<TenantRow>();
+    if (dErr) return NextResponse.json({ ok: false, error: dErr.message }, { status: 500 });
+    if (!dt) return NextResponse.json({ ok: false, error: 'الزبون غير موجود.' }, { status: 404 });
+
+    return body.action === 'deploy_stop' ? deployStop(db, dt) : deployResume(db, dt);
   }
 
-  let query = db.from('tenants').select('id, slug, name, isolation, project_ref, project_status');
+  if (body.action !== 'pause' && body.action !== 'restore') {
+    return NextResponse.json({ ok: false, error: 'action يجب أن يكون pause أو restore أو pause_blocked أو deploy_stop أو deploy_resume.' }, { status: 400 });
+  }
+
+  let query = db.from('tenants').select(TENANT_COLS);
   if (typeof body.tenant_id === 'string') query = query.eq('id', body.tenant_id);
   else if (typeof body.slug === 'string') query = query.eq('slug', body.slug);
   else if (typeof body.project_ref === 'string') query = query.eq('project_ref', body.project_ref);

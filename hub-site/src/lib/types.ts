@@ -22,6 +22,11 @@ export interface Tenant {
   provider: string | null;
   api_endpoint: string | null;
   cdn_url: string | null;
+  deploy_type: 'pages' | 'worker';
+  deploy_project: string | null;
+  deploy_url: string | null;
+  deploy_status: 'live' | 'stopped';
+  deploy_last_good_id: string | null;
   created_at: string;
   updated_at: string;
   subscriptions?: Subscription | Subscription[] | null;

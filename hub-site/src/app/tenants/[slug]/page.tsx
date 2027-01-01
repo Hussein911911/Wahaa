@@ -69,6 +69,9 @@ export default function TenantDetailPage() {
       provider: tenantRow.provider ?? '',
       api_endpoint: tenantRow.api_endpoint ?? '',
       cdn_url: tenantRow.cdn_url ?? '',
+      deploy_type: tenantRow.deploy_type ?? 'pages',
+      deploy_project: tenantRow.deploy_project ?? '',
+      deploy_url: tenantRow.deploy_url ?? '',
     });
 
     const [sRes, pRes, eRes] = await Promise.all([
@@ -129,6 +132,9 @@ export default function TenantDetailPage() {
         provider: nullIfEmpty(edit.provider),
         api_endpoint: nullIfEmpty(edit.api_endpoint),
         cdn_url: nullIfEmpty(edit.cdn_url),
+        deploy_type: edit.deploy_type || 'pages',
+        deploy_project: nullIfEmpty(edit.deploy_project),
+        deploy_url: nullIfEmpty(edit.deploy_url),
       })
       .eq('id', tenant!.id);
     if (tErr) {
@@ -189,6 +195,25 @@ export default function TenantDetailPage() {
       await load();
     } else {
       setErr(res.error ?? 'تعذّر تنفيذ العملية على المشروع.');
+    }
+  }
+
+  async function toggleDeploy() {
+    setBusy(true);
+    setErr(null);
+    setMsg(null);
+    const action = tenant!.deploy_status === 'stopped' ? 'deploy_resume' : 'deploy_stop';
+    const res = await callProjectApi({ action, tenant_id: tenant!.id });
+    setBusy(false);
+    if (res.ok) {
+      setMsg(
+        action === 'deploy_stop'
+          ? 'أُوقفت واجهة الموقع المنشورة على Cloudflare وسُجل الحدث deploy_stopped.'
+          : 'استُعيد نشر الواجهة وسُجل الحدث deploy_restored.',
+      );
+      await load();
+    } else {
+      setErr(res.error ?? 'تعذّر تنفيذ العملية على نشر الواجهة.');
     }
   }
 
@@ -333,13 +358,31 @@ export default function TenantDetailPage() {
             <dt>Project URL</dt><dd dir="ltr">{tenant.project_url ?? '—'}</dd>
             <dt>Bucket</dt><dd dir="ltr">{tenant.storage_bucket ?? '—'}</dd>
             <dt>المزود</dt><dd dir="ltr">{tenant.provider ?? '—'}</dd>
+            <dt>نشر Cloudflare</dt>
+            <dd dir="ltr">
+              {tenant.deploy_project ?? '—'} ({tenant.deploy_type ?? 'pages'})
+              {tenant.deploy_url ? <> · {tenant.deploy_url}</> : null}
+            </dd>
+            <dt>حالة الواجهة</dt>
+            <dd>
+              <span className={`badge ${tenant.deploy_status === 'stopped' ? 'blocked' : 'active'}`}>
+                {tenant.deploy_status === 'stopped' ? 'الواجهة موقوفة' : 'الواجهة تعمل'}
+              </span>
+            </dd>
           </dl>
           <div className="row">
-            <button className="btn danger" disabled={busy} onClick={() => void toggleProject()}>
+            <button className="btn danger" disabled={busy} onClick={() => void toggleDeploy()}>
+              {tenant.deploy_status === 'stopped' ? 'تفعيل الواجهة (استعادة النشر)' : 'إيقاف الواجهة (Cloudflare)'}
+            </button>
+            <button className="btn" disabled={busy} onClick={() => void toggleProject()}>
               {tenant.project_status === 'paused' ? 'تفعيل المشروع (restore)' : 'إيقاف المشروع (pause)'}
             </button>
           </div>
-          <p className="muted small">الإيقاف الفيزيائي لمشروع معزول فقط، عبر /api/project بتوكن السيرفر. إن غاب التوكن ستظهر رسالة تعذّر بأمان دون أي تغيير.</p>
+          <p className="muted small">
+            إيقاف الواجهة يستبدل نشر Cloudflare بصفحة «موقوف مؤقتاً» ويعطّل النشر التلقائي من Git مؤقتاً — داتابيس الزبون وبياناته سليمة،
+            والاستعادة ترجع آخر نشر ناجح. الإيقاف الفيزيائي للداتابيس منفصل (لمشروع معزول فقط). كلاهما عبر /api/project بتوكنات السيرفر؛
+            إن غاب أي توكن ستظهر رسالة تعذّر بأمان دون أي تغيير.
+          </p>
         </section>
       </div>
 
@@ -372,6 +415,14 @@ export default function TenantDetailPage() {
           {field('المزود', 'provider', { dir: 'ltr' })}
           {field('Endpoint', 'api_endpoint', { dir: 'ltr' })}
           {field('CDN', 'cdn_url', { dir: 'ltr' })}
+          <label>نوع نشر Cloudflare
+            <select value={edit.deploy_type ?? 'pages'} onChange={(e) => setEdit({ ...edit, deploy_type: e.target.value })}>
+              <option value="pages">Cloudflare Pages</option>
+              <option value="worker">Cloudflare Worker (إيقاف الواجهة غير مدعوم بعد)</option>
+            </select>
+          </label>
+          {field('مشروع Cloudflare (Deploy Project)', 'deploy_project', { dir: 'ltr' })}
+          {field('رابط الموقع المنشور (Deploy URL)', 'deploy_url', { dir: 'ltr' })}
           <label>ملاحظات إدارية
             <textarea value={edit.notes} onChange={(e) => setEdit({ ...edit, notes: e.target.value })} />
           </label>
