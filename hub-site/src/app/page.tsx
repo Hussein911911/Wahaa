@@ -2,10 +2,15 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import {
+  Activity, Banknote, Check, ChevronLeft, CircleAlert, KeyRound, Pause,
+  Play, RefreshCw, ShieldCheck, TriangleAlert, UserPlus, Users, Zap,
+} from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { callProjectApi } from '@/lib/actions';
-import { fmtDateTime, fmtIQD, monthStartISO } from '@/lib/format';
-import { stageLabels, subOf, type CentralEvent, type Tenant } from '@/lib/types';
+import { daysLeft, fmtDate, fmtDateTime, fmtIQD, monthStartISO } from '@/lib/format';
+import { planLabels, subOf, type CentralEvent, type Tenant } from '@/lib/types';
+import { Avatar, DaysPill, EmptyState, PageHead, StageBadge, TimelineItem } from '@/components/ui';
 
 interface Kpis {
   total: number;
@@ -68,7 +73,7 @@ export default function DashboardPage() {
       setAutoPause(!next);
       setErr(error.message);
     } else {
-      setMsg(next ? 'فُعّل الإيقاف التلقائي: بعد كل دورة فوترة سيُوقف المشاريع المسدودة المعزولة.' : 'أُوقف الإيقاف التلقائي.');
+      setMsg(next ? 'فُعّل الإيقاف التلقائي: بعد كل دورة فوترة سيُوقف داتابيس المشاريع المسدودة المعزولة.' : 'أُوقف الإيقاف التلقائي.');
     }
   }
 
@@ -113,104 +118,236 @@ export default function DashboardPage() {
     }
   }
 
+  const todayArabic = new Intl.DateTimeFormat('ar-IQ-u-nu-latn', {
+    weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+  }).format(new Date());
+
+  const needsAttention = [...tenants]
+    .filter((t) => t.stage !== 'active')
+    .sort((a, b) => {
+      const da = daysLeft(subOf(a)?.current_period_end);
+      const db2 = daysLeft(subOf(b)?.current_period_end);
+      if (da === null && db2 === null) return 0;
+      if (da === null) return 1;
+      if (db2 === null) return -1;
+      return da - db2;
+    });
+
   return (
     <>
-      <h1>لوحة القيادة</h1>
-      <p className="muted">منصة واحة — الكونسول المركزي لكل مواقع الزبائن</p>
+      <PageHead
+        title="لوحة القيادة"
+        desc={<>نظرة شاملة على زبائن واحة واشتراكاتهم — <span className="gold" style={{ fontWeight: 700 }}>{todayArabic}</span></>}
+      >
+        <Link className="btn btn-primary" href="/new"><UserPlus /> زبون جديد</Link>
+      </PageHead>
 
-      {msg ? <p className="notice">{msg}</p> : null}
-      {err ? <p className="notice error">{err}</p> : null}
-      {loading ? <p className="muted">جارٍ التحميل…</p> : null}
+      {msg ? <p className="notice"><Check /><span>{msg}</span></p> : null}
+      {err ? <p className="notice error"><CircleAlert /><span>{err}</span></p> : null}
+      {loading ? <p className="muted">جارٍ تحميل بيانات المنصة…</p> : null}
 
       <div className="kpis">
-        <div className="kpi"><div className="label">إجمالي الزبائن</div><div className="value">{kpis.total}</div></div>
-        <div className="kpi"><div className="label">نشطون</div><div className="value">{kpis.active}</div></div>
-        <div className="kpi"><div className="label">في مرحلة تحذير</div><div className="value">{kpis.warned}</div></div>
-        <div className="kpi"><div className="label">مسدودون</div><div className="value">{kpis.blocked}</div></div>
-        <div className="kpi"><div className="label">مدفوعات الشهر (دينار)</div><div className="value money">{fmtIQD(kpis.monthPayments)}</div></div>
-      </div>
-
-      <div className="grid2">
-        <section className="card">
-          <h2>أتمتة المنصة</h2>
-          <div className="row between">
-            <span>الإيقاف التلقائي للمشاريع المسدودة بعد دورة الفوترة</span>
-            <label className="switch" title="تبديل الإيقاف التلقائي">
-              <input type="checkbox" checked={autoPause} onChange={(e) => void toggleAutoPause(e.target.checked)} />
-              <span className="slider" />
-            </label>
+        <div className="kpi-card">
+          <span className="kpi-ic green"><Users /></span>
+          <div>
+            <div className="kpi-num">{kpis.total}</div>
+            <div className="kpi-label">إجمالي الزبائن</div>
+            <div className="kpi-sub">{kpis.active} منهم نشطون الآن</div>
           </div>
-          <p className="muted small">
-            مؤشر جاهزية توكن Supabase (إيقاف الداتابيس):{' '}
-            {tokenReady === null ? 'جارٍ الفحص…' : tokenReady ? <b style={{ color: 'var(--accent)' }}>● جاهز</b> : <b style={{ color: 'var(--warn)' }}>● غير مضبوط — سيظهر تعذّراً بأمان</b>}
-            <br />
-            مؤشر جاهزية توكن Cloudflare (إيقاف الواجهة):{' '}
-            {cfReady === null ? 'جارٍ الفحص…' : cfReady ? <b style={{ color: 'var(--accent)' }}>● جاهز</b> : <b style={{ color: 'var(--warn)' }}>● غير مضبوط — زر إيقاف الواجهة سيظهر تعذّراً بأمان</b>}
-          </p>
-          <div className="row">
-            <button className="btn primary" disabled={busy} onClick={() => void runCycle()}>
-              تشغيل دورة الفوترة
-            </button>
-            <button className="btn danger" disabled={busy} onClick={() => void pauseNow()}>
-              أوقف الموقوفين الآن
-            </button>
-          </div>
-          <p className="muted small">الدورة اليومية المجدولة (cron 3 صباحاً) تشغّل نفس الدالة؛ وإن كان الإيقاف التلقائي مفعّلاً يُستدعى الإيقاف بعده من اللوحة/دالة auto-pause.</p>
-        </section>
-
-        <section className="card">
-          <div className="row between">
-            <h2>النشاط الأخير</h2>
-            <Link href="/events">كل الأحداث ←</Link>
-          </div>
-          {events.length === 0 ? (
-            <p className="muted">لا أحداث بعد.</p>
-          ) : (
-            <ul className="events-list">
-              {events.map((ev) => (
-                <li key={ev.id}>
-                  <div>{ev.message}</div>
-                  <div className="muted small">
-                    <span dir="ltr">{ev.type}</span> · {fmtDateTime(ev.created_at)}
-                    {ev.tenants ? <> · <Link href={`/tenants/${ev.tenants.slug}`}>{ev.tenants.name}</Link></> : null}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      </div>
-
-      <section className="card">
-        <div className="row between">
-          <h2>الزبائن</h2>
-          <Link href="/tenants">إدارة كل الزبائن ←</Link>
         </div>
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr><th>الزبون</th><th>الهاتف</th><th>المرحلة</th><th>الفئة</th><th>ينتهي</th></tr>
-            </thead>
-            <tbody>
-              {tenants.map((t) => {
+        <div className="kpi-card">
+          <span className="kpi-ic gold"><Banknote /></span>
+          <div>
+            <div className="kpi-num" style={{ fontSize: 20 }}>{fmtIQD(kpis.monthPayments)}</div>
+            <div className="kpi-label">مدفوعات هذا الشهر</div>
+            <div className="kpi-sub">دينار عراقي</div>
+          </div>
+        </div>
+        <div className="kpi-card">
+          <span className="kpi-ic red"><TriangleAlert /></span>
+          <div>
+            <div className="kpi-num">{kpis.warned + kpis.blocked}</div>
+            <div className="kpi-label">يحتاجون متابعة</div>
+            <div className="kpi-sub">{kpis.warned} تحذير · {kpis.blocked} مسدود</div>
+          </div>
+        </div>
+        <div className="kpi-card">
+          <span className="kpi-ic sky"><ShieldCheck /></span>
+          <div>
+            <div className="kpi-num">{kpis.active}</div>
+            <div className="kpi-label">اشتراكات نشطة</div>
+            <div className="kpi-sub">مواقعهم تعمل بشكل طبيعي</div>
+          </div>
+        </div>
+      </div>
+
+      <div className="grid-main-side">
+        <div>
+          <section className="card">
+            <div className="card-head">
+              <div>
+                <h2><TriangleAlert style={{ color: 'var(--gold)' }} /> تحتاج متابعة</h2>
+                <p className="sub">زبائن في مرحلة تحذير أو مسدودون — رتّبتهم من الأقرب للانتهاء</p>
+              </div>
+              {needsAttention.length > 0 ? <span className="badge b-blocked">{needsAttention.length}</span> : null}
+            </div>
+            {needsAttention.length === 0 ? (
+              <EmptyState
+                icon={ShieldCheck}
+                title="كل الزبائن بحالة جيدة"
+                hint="لا تنبيهات ولا اشتراكات منتهية الآن."
+              />
+            ) : (
+              needsAttention.map((t) => {
                 const sub = subOf(t);
                 return (
-                  <tr key={t.id}>
-                    <td><Link href={`/tenants/${t.slug}`}>{t.name}</Link> <span className="muted small" dir="ltr">({t.slug})</span></td>
-                    <td dir="ltr">{t.owner_phone ?? '—'}</td>
-                    <td><span className={`badge ${t.stage}`}>{stageLabels[t.stage] ?? t.stage}</span></td>
-                    <td>{sub?.plan ?? '—'}</td>
-                    <td>{sub ? fmtDateTime(sub.current_period_end) : '—'}</td>
-                  </tr>
+                  <div className="attn-row" key={t.id}>
+                    <Avatar name={t.name} size="sm" />
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <Link href={`/tenants/${t.slug}`} style={{ fontWeight: 800, color: 'var(--text)' }}>{t.name}</Link>
+                      <div className="small faint">
+                        <span dir="ltr">{t.slug}</span>
+                        {sub ? <> · ينتهي {fmtDate(sub.current_period_end)}</> : null}
+                      </div>
+                    </div>
+                    <StageBadge stage={t.stage} />
+                    <DaysPill iso={sub?.current_period_end} />
+                  </div>
                 );
-              })}
-              {tenants.length === 0 ? (
-                <tr><td colSpan={5} className="muted">لا زبائن بعد — <Link href="/new">أضف أول زبون</Link></td></tr>
-              ) : null}
-            </tbody>
-          </table>
+              })
+            )}
+          </section>
+
+          <section className="card">
+            <div className="card-head">
+              <div>
+                <h2><Users /> كل الزبائن</h2>
+                <p className="sub">اضغط اسم الزبون لفتح ملفه الكامل</p>
+              </div>
+              <Link href="/tenants" className="small" style={{ fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                إدارة الزبائن <ChevronLeft size={15} />
+              </Link>
+            </div>
+            {tenants.length === 0 ? (
+              <EmptyState icon={Users} title="لا زبائن بعد" hint="أضف أول زبون من زر «زبون جديد» — يستغرق أقل من دقيقة.">
+                <Link className="btn btn-primary" href="/new"><UserPlus /> إضافة أول زبون</Link>
+              </EmptyState>
+            ) : (
+              tenants.map((t) => {
+                const sub = subOf(t);
+                return (
+                  <div className="mini-row" key={t.id}>
+                    <Avatar name={t.name} size="sm" />
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <Link href={`/tenants/${t.slug}`} style={{ fontWeight: 800, color: 'var(--text)' }}>{t.name}</Link>
+                      <span className="small faint" dir="ltr"> ({t.slug})</span>
+                      <div className="small faint">
+                        {sub ? planLabels[sub.plan] : 'بدون اشتراك'}
+                        {t.domain ? <> · <span dir="ltr">{t.domain}</span></> : null}
+                      </div>
+                    </div>
+                    <StageBadge stage={t.stage} />
+                    <DaysPill iso={sub?.current_period_end} />
+                  </div>
+                );
+              })
+            )}
+          </section>
         </div>
-      </section>
+
+        <div>
+          <section className="card" id="automation">
+            <div className="card-head">
+              <div>
+                <h2><Zap /> أتمتة المنصة</h2>
+                <p className="sub">دورة الفوترة والإيقاف التلقائي — بلا ما تنسى زبون</p>
+              </div>
+            </div>
+
+            <div className="auto-row">
+              <span className="auto-ic"><RefreshCw /></span>
+              <div className="auto-body">
+                <b>دورة الفوترة اليومية</b>
+                <p>
+                  تفحص كل اشتراك حسب تاريخ انتهائه: تنبيه عند باقي ٧ أيام، تنبيه قوي عند باقي ٣،
+                  وسدّ تلقائي عند الانتهاء. المجدولة تشتغل وحدها ٣ الفجر — وتكدر تشغّلها يدوياً بأي وقت.
+                </p>
+                <div className="row flush" style={{ marginTop: 9 }}>
+                  <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => void runCycle()}>
+                    {busy ? <><span className="spin" /> جارٍ التشغيل…</> : <><Play /> تشغيل الدورة الآن</>}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="auto-row">
+              <span className="auto-ic"><Zap /></span>
+              <div className="auto-body">
+                <b>الإيقاف التلقائي للداتابيس</b>
+                <p>بعد كل دورة فوترة، يُوقف تلقائياً داتابيسَ المشاريع المعزولة للزبائن المسدودين.</p>
+              </div>
+              <label className="switch" title="تبديل الإيقاف التلقائي">
+                <input type="checkbox" checked={autoPause} onChange={(e) => void toggleAutoPause(e.target.checked)} />
+                <span className="slider" />
+              </label>
+            </div>
+
+            <div className="auto-row">
+              <span className="auto-ic"><KeyRound /></span>
+              <div className="auto-body">
+                <b>جاهزية مفاتيح الربط</b>
+                <p style={{ marginBottom: 7 }}>المفاتيح محفوظة بسيرفر الهب فقط — ما تطلع بالمتصفح أبداً.</p>
+                <p className={`status-line ${tokenReady ? 'ok' : 'bad'}`} style={{ marginBottom: 5 }}>
+                  <span className="dot" />
+                  {tokenReady === null ? 'توكن Supabase (إيقاف الداتابيس): جارٍ الفحص…' : tokenReady ? 'توكن Supabase (إيقاف الداتابيس): جاهز' : 'توكن Supabase (إيقاف الداتابيس): غير مضبوط — زر إيقاف الداتابيس سيرد بتعذّر آمن'}
+                </p>
+                <p className={`status-line ${cfReady ? 'ok' : 'bad'}`}>
+                  <span className="dot" />
+                  {cfReady === null ? 'توكن Cloudflare (إيقاف الواجهة): جارٍ الفحص…' : cfReady ? 'توكن Cloudflare (إيقاف الواجهة): جاهز' : 'توكن Cloudflare (إيقاف الواجهة): غير مضبوط — زر إيقاف الواجهة سيرد بتعذّر آمن'}
+                </p>
+              </div>
+            </div>
+
+            <div className="auto-row">
+              <span className="auto-ic" style={{ color: 'var(--red)' }}><Pause /></span>
+              <div className="auto-body">
+                <b>إيقاف فوري للمشاريع المسدودة</b>
+                <p>
+                  يوقف <b>داتابيس</b> مشاريع الزبائن المسدودين المعزولين دفعة وحدة.
+                  أما إيقاف <b>واجهة</b> زبون واحد بدون لمس داتابيزه، فمن زر «إيقاف الواجهة» داخل ملف الزبون نفسه.
+                </p>
+                <div className="row flush" style={{ marginTop: 9 }}>
+                  <button className="btn btn-danger btn-sm" disabled={busy} onClick={() => void pauseNow()}>
+                    <Pause /> أوقف مشاريع المسدودين الآن
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section className="card">
+            <div className="card-head">
+              <div>
+                <h2><Activity /> النشاط الأخير</h2>
+                <p className="sub">آخر ما حدث بالمنصة</p>
+              </div>
+              <Link href="/events" className="small" style={{ fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                كل الأحداث <ChevronLeft size={15} />
+              </Link>
+            </div>
+            {events.length === 0 ? (
+              <p className="muted" style={{ margin: 0 }}>لا أحداث بعد — ستظهر هنا الإنشاءات والدفعات والإيقافات.</p>
+            ) : (
+              <div className="timeline">
+                {events.map((ev) => <TimelineItem key={ev.id} ev={ev} />)}
+              </div>
+            )}
+            <p className="small faint" style={{ marginTop: 12, marginBottom: 0 }}>
+              آخر تحديث للنشاط: {fmtDateTime(new Date().toISOString())}
+            </p>
+          </section>
+        </div>
+      </div>
     </>
   );
 }

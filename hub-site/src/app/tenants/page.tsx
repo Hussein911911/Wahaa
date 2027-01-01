@@ -2,10 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { CalendarClock, ChevronLeft, CircleAlert, Lock, Phone, Search, SearchX, Unlock, UserPlus, Users } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { setTenantBlocked } from '@/lib/actions';
-import { daysLeft, fmtDate } from '@/lib/format';
+import { fmtDate } from '@/lib/format';
 import { planLabels, siteTypeLabels, stageLabels, subOf, type Stage, type Tenant } from '@/lib/types';
+import { Avatar, ConfirmModal, DaysPill, EmptyState, PageHead, siteTypeIcon, StageBadge } from '@/components/ui';
+
+const STAGES: Stage[] = ['active', 'warn_7d', 'warn_3d', 'blocked'];
 
 export default function TenantsPage() {
   const [tenants, setTenants] = useState<Tenant[]>([]);
@@ -15,6 +19,7 @@ export default function TenantsPage() {
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [pending, setPending] = useState<Tenant | null>(null);
 
   const load = useCallback(async () => {
     const { data, error } = await supabase()
@@ -30,6 +35,12 @@ export default function TenantsPage() {
     void load();
   }, [load]);
 
+  const stageCounts = useMemo(() => {
+    const c: Record<string, number> = { all: tenants.length };
+    for (const s of STAGES) c[s] = tenants.filter((t) => t.stage === s).length;
+    return c;
+  }, [tenants]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return tenants.filter((t) => {
@@ -44,44 +55,44 @@ export default function TenantsPage() {
     });
   }, [tenants, search, stage, plan]);
 
-  async function toggleBlocked(t: Tenant) {
+  async function confirmToggleBlocked() {
+    if (!pending) return;
+    const t = pending;
     setBusyId(t.id);
     setErr(null);
     try {
       await setTenantBlocked(t, t.stage !== 'blocked');
+      setPending(null);
       await load();
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'فشل التحديث');
+      setPending(null);
     } finally {
       setBusyId(null);
     }
   }
 
+  const pendingIsBlock = pending ? pending.stage !== 'blocked' : true;
+
   return (
     <>
-      <div className="row between">
-        <div>
-          <h1>الزبائن</h1>
-          <p className="muted">بحث وفلترة وإدارة مراحل كل مواقع الزبائن</p>
+      <PageHead title="الزبائن" desc="كل مواقع الزبائن بمكان واحد — بحث، فلترة حسب المرحلة والفئة، وفتح ملف كل زبون.">
+        <Link className="btn btn-primary" href="/new"><UserPlus /> زبون جديد</Link>
+      </PageHead>
+
+      {err ? <p className="notice error"><CircleAlert /><span>{err}</span></p> : null}
+
+      <div className="filters-bar">
+        <div className="search-box">
+          <Search />
+          <input
+            type="search"
+            placeholder="ابحث بالاسم أو الرابط أو الهاتف أو الإيميل…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            aria-label="بحث الزبائن"
+          />
         </div>
-        <Link className="btn primary" href="/new">+ زبون جديد</Link>
-      </div>
-
-      {err ? <p className="notice error">{err}</p> : null}
-
-      <div className="filters">
-        <input
-          type="search"
-          placeholder="بحث: اسم / slug / دومين / هاتف…"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-        <select value={stage} onChange={(e) => setStage(e.target.value)} aria-label="فلترة بالمرحلة">
-          <option value="all">كل المراحل</option>
-          {(Object.keys(stageLabels) as Stage[]).map((s) => (
-            <option key={s} value={s}>{stageLabels[s]}</option>
-          ))}
-        </select>
         <select value={plan} onChange={(e) => setPlan(e.target.value)} aria-label="فلترة بالفئة">
           <option value="all">كل الفئات</option>
           {(Object.entries(planLabels) as [string, string][]).map(([v, l]) => (
@@ -90,61 +101,117 @@ export default function TenantsPage() {
         </select>
       </div>
 
-      <section className="card">
-        {loading ? <p className="muted">جارٍ التحميل…</p> : (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>الزبون</th><th>النوع</th><th>الهاتف</th><th>المرحلة</th>
-                  <th>الفئة</th><th>أيام متبقية</th><th>حالة المشروع</th><th>إجراءات</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((t) => {
-                  const sub = subOf(t);
-                  const left = daysLeft(sub?.current_period_end);
-                  return (
-                    <tr key={t.id}>
-                      <td>
-                        <Link href={`/tenants/${t.slug}`}>{t.name}</Link>{' '}
-                        <span className="muted small" dir="ltr">({t.slug})</span>
-                        {t.domain ? <div className="muted small" dir="ltr">{t.domain}</div> : null}
-                      </td>
-                      <td>{siteTypeLabels[t.site_type] ?? t.site_type}</td>
-                      <td dir="ltr">{t.owner_phone ?? '—'}</td>
-                      <td><span className={`badge ${t.stage}`}>{stageLabels[t.stage]}</span></td>
-                      <td>{sub ? planLabels[sub.plan] : '—'}</td>
-                      <td>
-                        {sub ? (
-                          <>{fmtDate(sub.current_period_end)} <span className="muted">({left !== null && left > 0 ? `${left} يوم` : left === 0 ? 'اليوم' : 'منتهٍ'})</span></>
-                        ) : '—'}
-                      </td>
-                      <td>
-                        <span className={`badge ${t.project_status === 'paused' ? 'paused' : ''}`}>
-                          {t.project_status === 'paused' ? 'موقوف فيزيائياً' : 'يعمل'}
-                        </span>
-                      </td>
-                      <td>
-                        <button
-                          className={`btn small ${t.stage === 'blocked' ? '' : 'danger'}`}
-                          disabled={busyId === t.id}
-                          onClick={() => void toggleBlocked(t)}
-                        >
-                          {t.stage === 'blocked' ? 'تفعيل' : 'سدّ'}
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-                {filtered.length === 0 ? (
-                  <tr><td colSpan={8} className="muted">لا نتائج مطابقة.</td></tr>
-                ) : null}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+      <div className="chips" style={{ marginBottom: 18 }} role="tablist" aria-label="فلترة بالمرحلة">
+        <button type="button" className={`chip${stage === 'all' ? ' active' : ''}`} onClick={() => setStage('all')}>
+          الكل <span className="cnt">{stageCounts.all}</span>
+        </button>
+        {STAGES.map((s) => (
+          <button key={s} type="button" className={`chip${stage === s ? ' active' : ''}`} onClick={() => setStage(s)}>
+            {stageLabels[s]} <span className="cnt">{stageCounts[s] ?? 0}</span>
+          </button>
+        ))}
+      </div>
+
+      {loading ? (
+        <p className="muted">جارٍ تحميل الزبائن…</p>
+      ) : tenants.length === 0 ? (
+        <section className="card">
+          <EmptyState icon={Users} title="لا يوجد زبائن بعد" hint="أضف أول زبون من زر «زبون جديد» — يستغرق أقل من دقيقة، وبعدها يظهر هنا مع كل أزرار إدارته.">
+            <Link className="btn btn-primary" href="/new"><UserPlus /> إضافة أول زبون</Link>
+          </EmptyState>
+        </section>
+      ) : filtered.length === 0 ? (
+        <section className="card">
+          <EmptyState icon={SearchX} title="لا نتائج مطابقة" hint="جرّب تغيير كلمة البحث أو إلغاء الفلاتر.">
+            <button
+              className="btn"
+              onClick={() => { setSearch(''); setStage('all'); setPlan('all'); }}
+            >
+              إلغاء كل الفلاتر
+            </button>
+          </EmptyState>
+        </section>
+      ) : (
+        <div className="tenants-grid">
+          {filtered.map((t) => {
+            const sub = subOf(t);
+            const TypeIcon = siteTypeIcon(t.site_type);
+            const deployOff = t.deploy_status === 'stopped';
+            const projOff = t.project_status === 'paused';
+            return (
+              <article className="tenant-card" key={t.id}>
+                <div className="tc-head">
+                  <Avatar name={t.name} />
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <Link href={`/tenants/${t.slug}`} className="name">{t.name}</Link>
+                    <div className="tc-sub" dir="ltr" style={{ textAlign: 'start' }}>
+                      {t.slug}{t.domain ? ` · ${t.domain}` : ''}
+                    </div>
+                  </div>
+                  <StageBadge stage={t.stage} />
+                </div>
+
+                <div className="tc-meta">
+                  <span className="mi"><TypeIcon /> {siteTypeLabels[t.site_type] ?? t.site_type}</span>
+                  <span className="mi"><CalendarClock /> {sub ? `الفئة: ${planLabels[sub.plan]}` : 'بدون اشتراك'}</span>
+                  <span className="mi"><Phone /> <span dir="ltr">{t.owner_phone ?? '—'}</span></span>
+                  <span className="mi"><CalendarClock /> {sub ? `ينتهي ${fmtDate(sub.current_period_end)}` : '—'}</span>
+                </div>
+
+                <div className="tc-status">
+                  <span className="st-dot">
+                    <i style={deployOff ? { background: 'var(--red2)' } : undefined} />
+                    الواجهة: {deployOff ? 'موقوفة' : 'تعمل'}
+                  </span>
+                  <span className="st-dot">
+                    <i style={projOff ? { background: 'var(--red2)' } : undefined} />
+                    الداتابيس: {projOff ? 'متوقفة' : 'تعمل'}
+                  </span>
+                  <DaysPill iso={sub?.current_period_end} emptyText="بدون اشتراك" />
+                </div>
+
+                <div className="tc-actions">
+                  <Link className="btn btn-primary btn-sm" href={`/tenants/${t.slug}`}>
+                    فتح الملف <ChevronLeft size={15} />
+                  </Link>
+                  <button
+                    className={`btn btn-sm ${t.stage === 'blocked' ? '' : 'btn-danger'}`}
+                    disabled={busyId === t.id}
+                    onClick={() => setPending(t)}
+                  >
+                    {busyId === t.id ? <span className="spin" /> : t.stage === 'blocked' ? <Unlock size={15} /> : <Lock size={15} />}
+                    {t.stage === 'blocked' ? 'تفعيل فوري' : 'سدّ فوري'}
+                  </button>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      <ConfirmModal
+        open={pending !== null}
+        danger={pendingIsBlock}
+        icon={pendingIsBlock ? Lock : Unlock}
+        title={pendingIsBlock ? 'سدّ هذا الزبون؟' : 'تفعيل هذا الزبون؟'}
+        body={
+          pendingIsBlock ? (
+            <>
+              سيُعلَّم اشتراك <b style={{ color: 'var(--text)' }}>{pending?.name}</b> كمسدود ويُسجَّل حدث بذلك.
+              <br />
+              ملاحظة: السدّ من الهب إداري فقط — لإطفاء الموقع فعلياً عن الزوار استخدم زر «إيقاف الواجهة» داخل ملف الزبون.
+            </>
+          ) : (
+            <>
+              سيُفعَّل اشتراك <b style={{ color: 'var(--text)' }}>{pending?.name}</b> ويرجع لمرحلة «نشط» ويُسجَّل حدث بذلك.
+            </>
+          )
+        }
+        confirmLabel={pendingIsBlock ? 'نعم، سدّ الزبون' : 'نعم، فعّل الزبون'}
+        busy={busyId !== null}
+        onConfirm={() => void confirmToggleBlocked()}
+        onCancel={() => setPending(null)}
+      />
     </>
   );
 }

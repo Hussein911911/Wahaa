@@ -1,10 +1,10 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
+import { Activity, Bell, CircleAlert, Search } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { LAST_SEEN_KEY } from '@/components/Shell';
-import { fmtDateTime } from '@/lib/format';
+import { eventMeta, EmptyState, PageHead, TimelineItem } from '@/components/ui';
 import type { CentralEvent } from '@/lib/types';
 
 export default function EventsPage() {
@@ -43,39 +43,49 @@ export default function EventsPage() {
 
   return (
     <>
-      <h1>سجل الأحداث</h1>
-      <p className="muted">فتح هذه الصفحة يصفّر عداد إشعارات الجرس 🔔</p>
-      {err ? <p className="notice error">{err}</p> : null}
+      <PageHead
+        title="سجل الأحداث"
+        desc="كل ما حدث بالمنصة بالترتيب الزمني — من الإنشاءات والدفعات إلى الإيقافات."
+      />
+      {err ? <p className="notice error"><CircleAlert /><span>{err}</span></p> : null}
 
-      <div className="filters" style={{ gridTemplateColumns: '2fr 1fr' }}>
-        <input type="search" placeholder="بحث في نص الحدث أو الزبون…" value={search} onChange={(e) => setSearch(e.target.value)} />
-        <select value={type} onChange={(e) => setType(e.target.value)} aria-label="فلترة بنوع الحدث">
-          <option value="all">كل الأنواع</option>
-          {types.map((t) => (
-            <option key={t} value={t}>{t}</option>
-          ))}
-        </select>
+      <p className="small faint" style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 16 }}>
+        <Bell size={14} style={{ color: 'var(--gold)' }} />
+        فتح هذه الصفحة يُصفّر عداد الإشعارات بالجرس — الأحداث الجديدة بعدها ستظهر بالعدّاد مجدداً.
+      </p>
+
+      <div className="filters-bar">
+        <div className="search-box">
+          <Search />
+          <input
+            type="search"
+            placeholder="ابحث بنص الحدث أو اسم الزبون…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            aria-label="بحث الأحداث"
+          />
+        </div>
+      </div>
+
+      <div className="chips" style={{ marginBottom: 18 }} role="tablist" aria-label="فلترة بنوع الحدث">
+        <button type="button" className={`chip${type === 'all' ? ' active' : ''}`} onClick={() => setType('all')}>
+          كل الأنواع <span className="cnt">{events.length}</span>
+        </button>
+        {types.map((t) => (
+          <button key={t} type="button" className={`chip${type === t ? ' active' : ''}`} onClick={() => setType(t)}>
+            {eventMeta(t).label} <span className="cnt">{events.filter((e) => e.type === t).length}</span>
+          </button>
+        ))}
       </div>
 
       <section className="card">
-        {loading ? <p className="muted">جارٍ التحميل…</p> : (
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>الوقت</th><th>النوع</th><th>الحدث</th><th>الزبون</th></tr></thead>
-              <tbody>
-                {filtered.map((ev) => (
-                  <tr key={ev.id}>
-                    <td>{fmtDateTime(ev.created_at)}</td>
-                    <td><span className="badge" dir="ltr">{ev.type}</span></td>
-                    <td>{ev.message}</td>
-                    <td>
-                      {ev.tenants ? <Link href={`/tenants/${ev.tenants.slug}`}>{ev.tenants.name}</Link> : '—'}
-                    </td>
-                  </tr>
-                ))}
-                {filtered.length === 0 ? <tr><td colSpan={4} className="muted">لا أحداث مطابقة.</td></tr> : null}
-              </tbody>
-            </table>
+        {loading ? (
+          <p className="muted">جارٍ تحميل الأحداث…</p>
+        ) : filtered.length === 0 ? (
+          <EmptyState icon={Activity} title="لا أحداث مطابقة" hint="جرّب تغيير البحث أو نوع الحدث." />
+        ) : (
+          <div className="timeline">
+            {filtered.map((ev) => <TimelineItem key={ev.id} ev={ev} />)}
           </div>
         )}
       </section>
