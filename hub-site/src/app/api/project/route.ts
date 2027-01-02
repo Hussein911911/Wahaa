@@ -209,9 +209,26 @@ function cfProjectUrl(p: { name?: string; subdomain?: string; domains?: string[]
 // داتابيس الزبون، ويعطّل النشر التلقائي من Git حتى لا يعيد الدفع إحياء الموقع،
 // ثم يستعيد آخر نشر ناجح عبر Rollback عند التفعيل.
 
-type CfEnvelope<T> = { success: boolean; errors?: { message?: string; code?: number }[]; result?: T };
+type CfResultInfo = {
+  page?: number;
+  per_page?: number;
+  total_pages?: number;
+  count?: number;
+  total_count?: number;
+};
 
-async function cfFetch<T>(path: string, init: RequestInit = {}, token: string): Promise<T> {
+type CfEnvelope<T> = {
+  success: boolean;
+  errors?: { message?: string; code?: number }[];
+  result?: T;
+  result_info?: CfResultInfo;
+};
+
+async function cfFetchFull<T>(
+  path: string,
+  init: RequestInit,
+  token: string,
+): Promise<{ result: T; resultInfo?: CfResultInfo }> {
   const res = await fetch(`https://api.cloudflare.com/client/v4${path}`, {
     ...init,
     headers: { Authorization: `Bearer ${token}`, ...(init.headers ?? {}) },
@@ -225,7 +242,37 @@ async function cfFetch<T>(path: string, init: RequestInit = {}, token: string): 
         .join('؛ ') || `HTTP ${res.status}`;
     throw new Error(`Cloudflare API: ${msg}`);
   }
-  return data.result as T;
+  return { result: data.result as T, resultInfo: data.result_info };
+}
+
+async function cfFetch<T>(path: string, init: RequestInit = {}, token: string): Promise<T> {
+  const { result } = await cfFetchFull<T>(path, init, token);
+  return result;
+}
+
+/* قائمة كل مشاريع Pages بالحساب — بترقيم page فقط وبدون per_page إطلاقاً:
+ * نقطة قائمة المشاريع ترفض per_page=100 (خطأ 8000024) وتتعامل مع page= وحدها.
+ * نلفّ حتى صفحة فارغة أو آخر صفحة حسب result_info، وبحد أمان ٥٠ صفحة. */
+async function listAllCfPagesProjects<T>(accountId: string, token: string): Promise<T[]> {
+  const all: T[] = [];
+  for (let page = 1; page <= 50; page++) {
+    const { result, resultInfo } = await cfFetchFull<T[]>(
+      `/accounts/${accountId}/pages/projects?page=${page}`,
+      {},
+      token,
+    );
+    const rows = Array.isArray(result) ? result : [];
+    all.push(...rows);
+    const totalPages = resultInfo?.total_pages;
+    if (typeof totalPages === 'number') {
+      if (page >= totalPages) break;
+    } else if (rows.length === 0) {
+      break;
+    } else if (typeof resultInfo?.page === 'number' && resultInfo.page !== page) {
+      break;
+    }
+  }
+  return all;
 }
 
 function cfProjectPath(project: string, accountId: string) {
@@ -474,8 +521,8 @@ export async function POST(request: Request) {
     // اختبار الاتصال الفعلي قبل الحفظ — التوكن الخاطئ لا يُحفظ
     let projectsCount = 0;
     try {
-      const projects = await cfFetch<unknown[]>(`/accounts/${accountId}/pages/projects?per_page=100`, {}, token);
-      projectsCount = Array.isArray(projects) ? projects.length : 0;
+      const projects = await listAllCfPagesProjects<unknown>(accountId, token);
+      projectsCount = projects.length;
     } catch (e) {
       return NextResponse.json({ ok: false, error: `فشل اختبار الاتصال بكلودفلير: ${e instanceof Error ? e.message : 'خطأ غير معروف'} — تأكد من رقم الحساب وصلاحيات التوكن، لم يُحفظ شيء.` }, { status: 400 });
     }
@@ -499,14 +546,14 @@ export async function POST(request: Request) {
     let lastError: unknown = null;
     for (const cfg of candidates) {
       try {
-        const projects = await cfFetch<{
+        const projects = await listAllCfPagesProjects<{
           name?: string;
           subdomain?: string;
           domains?: string[];
           production_branch?: string;
           source?: { config?: { owner?: string; repo_name?: string; production_branch?: string } | null } | null;
           latest_deployment?: { created_on?: string; latest_stage?: { status?: string } | null } | null;
-        }[]>(`/accounts/${cfg.accountId}/pages/projects?per_page=100`, {}, cfg.token);
+        }>(cfg.accountId, cfg.token);
         const mapped = (projects ?? [])
           .map((p) => {
             const sc = p.source?.config ?? null;
