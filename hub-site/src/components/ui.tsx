@@ -20,16 +20,16 @@ export function LogoMark({ size = 46 }: { size?: number }) {
       aria-hidden="true"
     >
       <svg viewBox="0 0 48 48" width={size * 0.72} height={size * 0.72} fill="none" aria-hidden="true">
-        <circle cx="34.5" cy="13" r="3.4" fill="#f3d9a4" />
+        <circle cx="34.5" cy="13" r="3.4" fill="#e8edf0" />
         <path
           d="M24 41c-.4-6.5.4-11.8 3-16.5M27 24.5c-4.5-1-8.8-.4-12.5 2M27 24.5c-3.8-2.8-8.2-3.6-12.8-2.2M27 24.5c-1.6-4.3-4.9-7.4-9.4-8.8M27 24.5c.8-4.6 3-8.3 6.8-10.6M27 24.5c3.2-3.4 7.3-5 11.8-4.6M27 24.5c4.6-1.2 9.2-.4 13 2.8"
-          stroke="#eafff3"
+          stroke="#ffffff"
           strokeWidth="2.4"
           strokeLinecap="round"
         />
         <path
           d="M16 41.5c4 1.6 8 2.2 12 1.6M22 44.2c2.4.7 4.8.7 7.2 0"
-          stroke="#d9b26a"
+          stroke="#9fb0bc"
           strokeWidth="2.2"
           strokeLinecap="round"
         />
