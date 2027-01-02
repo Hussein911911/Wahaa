@@ -55,3 +55,27 @@ Cloudflare Pages (`deploy_project`)، ورابط الموقع (`deploy_url`). م
 بدونها يرد زر إيقاف الواجهة برسالة تعذّر آمنة (503) ولا يتغيّر شيء، ومؤشر
 الجاهزية بلوحة الأتمتة يوضح الحالة. بعد إضافة المتغيرات أعد نشر Worker الهب
 حتى يلتقطها (`/api/project` يعرض `cloudflareReady`).
+
+## استكشاف أخطاء بناء Workers Builds
+
+إذا فشل البناء بمرحلة **Initializing** خلال ثوانٍ (نقطة حمراء متكررة) والكود
+سليم محلياً، فالمشكلة بالتوكن لا بالبناء. السجل غالباً يكتب:
+
+> `Build failed: Your build is configured with a build token that belongs to a
+> user who has left your organization...`
+
+الحل المجرب (2027-01-02):
+
+1. **Settings ← Builds ← API token:** لا تنشئ توكناً يدوياً من صفحة API Tokens،
+   بل امسح الحالي واختر **Create new token** من القائمة نفسها — كلودفلير يولّد
+   توكناً بصلاحيات البناء الصحيحة تلقائياً.
+2. إذا بقي الخطأ نفسه حتى مع التوكن الجديد: **افصل الربط وأعد ربطه**
+   (Disconnect ← Connect GitHub) لأن ربط البناء القديم نفسه مربوط بالمستخدم المغادر.
+   عند إعادة الربط عبّئ: Repository = `Wahaa`، الفرع `main`،
+   Path = `hub-site`، Build = `npm run cf:build`، Deploy = `npm run cf:deploy`،
+   وأضف متغيري البناء `NEXT_PUBLIC_SUPABASE_URL` و
+   `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`.
+3. **Deployments ← Retry build** — النجاح يظهر بنقطة خضراء.
+
+ملاحظة: توكن البناء (Workers Builds) مختلف عن `CLOUDFLARE_API_TOKEN` أعلاه —
+الأول للنشر فقط، والثاني وقت تشغيل الهب لإيقاف واجهات الزبائن.
