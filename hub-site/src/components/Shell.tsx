@@ -6,7 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import type { User } from '@supabase/supabase-js';
 import {
   Activity, Bell, CircleAlert, CloudOff, LayoutDashboard, Lock, LogOut, Mail,
-  MessageCircle, OctagonX, Search, ShieldAlert, TriangleAlert, UserPlus, Users, Wallet, X,
+  MessageCircle, Moon, OctagonX, Search, ShieldAlert, Sun, TriangleAlert, UserPlus, Users, Wallet, X,
   type LucideIcon,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
@@ -110,6 +110,38 @@ export default function Shell({ children }: { children: ReactNode }) {
     active: number; expSoon: number; blocked: number; suspended: number; lastRun?: string;
   } | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+
+  // قراءة الثيم المحفوظ (الحالة الافتراضية ليلية — تُضبط قبل الرسم بسطر بـ layout)
+  useEffect(() => {
+    if (document.documentElement.dataset.theme === 'light') setTheme('light');
+  }, []);
+
+  const toggleTheme = useCallback(() => {
+    const root = document.documentElement;
+    const nextLight = theme !== 'light';
+    setTheme(nextLight ? 'light' : 'dark');
+    root.classList.add('theme-anim');
+    if (nextLight) root.dataset.theme = 'light';
+    else delete root.dataset.theme;
+    try {
+      localStorage.setItem('wahaa_theme', nextLight ? 'light' : 'dark');
+    } catch {
+      /* التخزين اختياري */
+    }
+    setTimeout(() => root.classList.remove('theme-anim'), 420);
+  }, [theme]);
+
+  const themeBtn = (
+    <button
+      className="icon-btn"
+      onClick={toggleTheme}
+      title={theme === 'light' ? 'الثيم الليلي' : 'الثيم النهاري'}
+      aria-label={theme === 'light' ? 'التبديل إلى الثيم الليلي' : 'التبديل إلى الثيم النهاري'}
+    >
+      {theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}
+    </button>
+  );
 
   // Ctrl+K (أو Ctrl+Shift+P) — فتح البحث الشامل من أي صفحة
   useEffect(() => {
@@ -426,6 +458,7 @@ export default function Shell({ children }: { children: ReactNode }) {
               <span dir="ltr">{user.email}</span>
             </div>
             {bellBtn}
+            {themeBtn}
             <button className="icon-btn" onClick={() => void logout()} title="تسجيل الخروج" aria-label="تسجيل الخروج">
               <LogOut />
             </button>
@@ -443,6 +476,7 @@ export default function Shell({ children }: { children: ReactNode }) {
             <button className="icon-btn" onClick={() => setPaletteOpen(true)} title="البحث الشامل" aria-label="البحث الشامل">
               <Search size={18} />
             </button>
+            {themeBtn}
             {bellBtn}
           </span>
         </header>

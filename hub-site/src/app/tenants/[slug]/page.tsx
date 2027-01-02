@@ -925,7 +925,7 @@ export default function TenantDetailPage() {
           <section className="card danger-zone">
             <div className="card-head">
               <div>
-                <h2 style={{ color: '#fecaca' }}><Database /> قاعدة بيانات الزبون (Supabase)</h2>
+                <h2 style={{ color: 'var(--red)' }}><Database /> قاعدة بيانات الزبون (Supabase)</h2>
                 <p className="sub">إيقاف فيزيائي كامل للمشروع — استخدمه فقط مع الزبائن المعزولين الممتنعين عن الدفع</p>
               </div>
               <ProjectBadge status={tenant.project_status} />

@@ -94,8 +94,8 @@ export default function TenantsPage() {
       </div>
 
       <p className="small faint" style={{ marginBottom: 14 }}>
-        معنى المراحل: <b style={{ color: '#5eeab0' }}>فعّال</b> = اشتراكه ساري · <b style={{ color: '#fcd34d' }}>ينتهي خلال ٧ أيام</b> = يستحق التجديد قريباً ·
-        {' '}<b style={{ color: '#fdba74' }}>ينتهي خلال ٣ أيام</b> = التجديد عاجل · <b style={{ color: '#fca5a5' }}>موقوف لعدم التجديد</b> = انتهى ولم يُجدّد.
+        معنى المراحل: <b style={{ color: 'var(--green)' }}>فعّال</b> = اشتراكه ساري · <b style={{ color: 'var(--warn)' }}>ينتهي خلال ٧ أيام</b> = يستحق التجديد قريباً ·
+        {' '}<b style={{ color: 'var(--orange)' }}>ينتهي خلال ٣ أيام</b> = التجديد عاجل · <b style={{ color: 'var(--red)' }}>موقوف لعدم التجديد</b> = انتهى ولم يُجدّد.
         الشريط الملون ببطاقة كل زبون = شگدّ مشى من فترة اشتراكه الحالية.
       </p>
 

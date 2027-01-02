@@ -51,7 +51,7 @@ export function Brand({ size = 46 }: { size?: number }) {
 }
 
 /* ─── أفاتار بحرف أول الزبون ─── */
-const AV_COLORS = ['#34d399', '#f3d9a4', '#7dd3fc', '#fda4af', '#c4b5fd', '#6ee7b7', '#fcd34d', '#93c5fd'];
+const AV_COLORS = ['#059669', '#b45309', '#0284c7', '#e11d48', '#7c3aed', '#0d9488', '#d97706', '#2563eb'];
 export function Avatar({ name, size }: { name: string; size?: 'sm' | 'lg' }) {
   const ch = (name?.trim()[0] ?? 'و').toUpperCase();
   const code = [...(name ?? '')].reduce((a, c) => a + c.charCodeAt(0), 0);
