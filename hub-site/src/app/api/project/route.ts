@@ -155,6 +155,47 @@ async function resolveCfConfig(db: ReturnType<typeof hubClientWithUserToken>): P
   return { token, accountId, ready: Boolean(token && accountId), tokenSource, accountSource };
 }
 
+/* مرشحات إعدادات كلودفلير مرتبة للقراءة: البيئة أولاً ثم الداتابيس ثم الخليط.
+ * الضروري لعمليات القراءة فقط (مثل جلب المشاريع): إن كان توكن الـ Runtime قديماً
+ * أو مرفوضاً وكان بالداتابيس توكن آخر مُختبر عبر cf_save، نجرّب الثاني بدل الفشل. */
+interface CfCandidate {
+  token: string;
+  accountId: string;
+  source: 'env' | 'db';
+}
+
+async function cfConfigCandidates(db: ReturnType<typeof hubClientWithUserToken>): Promise<CfCandidate[]> {
+  const envToken = cfEnvToken();
+  const envAccount = cfEnvAccountId();
+  let dbToken = '';
+  let dbAccount = '';
+  const { data } = await db
+    .from('platform_settings')
+    .select('key, value')
+    .in('key', ['cloudflare_account_id', 'cloudflare_api_token']);
+  for (const row of (data ?? []) as { key: string; value: unknown }[]) {
+    const v = typeof row.value === 'string' ? row.value.trim() : '';
+    if (!v) continue;
+    if (row.key === 'cloudflare_api_token') dbToken = v;
+    if (row.key === 'cloudflare_account_id') dbAccount = v;
+  }
+  const raw: CfCandidate[] = [
+    { token: envToken, accountId: envAccount, source: 'env' },
+    { token: dbToken || envToken, accountId: dbAccount || envAccount, source: 'db' },
+    { token: envToken || dbToken, accountId: envAccount || dbAccount, source: 'db' },
+  ];
+  const seen = new Set<string>();
+  const out: CfCandidate[] = [];
+  for (const c of raw) {
+    if (!c.token || !c.accountId) continue;
+    const key = `${c.token}\n${c.accountId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(c);
+  }
+  return out;
+}
+
 function cfProjectUrl(p: { name?: string; subdomain?: string; domains?: string[] }): string {
   const pagesDomain = p.domains?.find((d) => d.endsWith('.pages.dev'));
   if (pagesDomain) return `https://${pagesDomain}`;
@@ -448,39 +489,58 @@ export async function POST(request: Request) {
   }
 
   // قائمة مشاريع Pages بحساب كلودفلير — لاختيارها من واجهة الهب بدل الكتابة اليدوية
+  // قراءة بحتة: تُجرَّب مرشحات الإعدادات بالترتيب (Runtime ثم الداتابيس) حتى يظهر
+  // المشاريع ما دام أيٌّ من المصدرين يحمل توكناً صالحاً على هذا الحساب.
   if (body.action === 'cf_projects') {
-    const cfg = await resolveCfConfig(db);
-    if (!cfg.ready) {
+    const candidates = await cfConfigCandidates(db);
+    if (candidates.length === 0) {
       return NextResponse.json({ ok: false, error: 'ربط كلودفلير غير مكتمل — أكمل رقم الحساب والتوكن من لوحة القيادة أولاً.' }, { status: 503 });
     }
-    try {
-      const projects = await cfFetch<{
-        name?: string;
-        subdomain?: string;
-        domains?: string[];
-        production_branch?: string;
-        source?: { config?: { owner?: string; repo_name?: string; production_branch?: string } | null } | null;
-        latest_deployment?: { created_on?: string; latest_stage?: { status?: string } | null } | null;
-      }[]>(`/accounts/${cfg.accountId}/pages/projects?per_page=100`, {}, cfg.token);
-      return NextResponse.json({
-        ok: true,
-        projects: (projects ?? []).map((p) => {
-          const sc = p.source?.config ?? null;
-          const repoName = sc?.repo_name ? (sc.owner ? `${sc.owner}/${sc.repo_name}` : sc.repo_name) : '';
-          return {
-            name: p.name ?? '',
-            subdomain: p.subdomain ?? '',
-            url: cfProjectUrl(p),
-            productionBranch: p.production_branch || sc?.production_branch || '',
-            repoName,
-            latestStatus: p.latest_deployment?.latest_stage?.status ?? '',
-            latestAt: p.latest_deployment?.created_on ?? '',
-          };
-        }),
-      });
-    } catch (e) {
-      return NextResponse.json({ ok: false, error: e instanceof Error ? e.message : 'فشل جلب مشاريع كلودفلير.' }, { status: 502 });
+    let lastError: unknown = null;
+    for (const cfg of candidates) {
+      try {
+        const projects = await cfFetch<{
+          name?: string;
+          subdomain?: string;
+          domains?: string[];
+          production_branch?: string;
+          source?: { config?: { owner?: string; repo_name?: string; production_branch?: string } | null } | null;
+          latest_deployment?: { created_on?: string; latest_stage?: { status?: string } | null } | null;
+        }[]>(`/accounts/${cfg.accountId}/pages/projects?per_page=100`, {}, cfg.token);
+        const mapped = (projects ?? [])
+          .map((p) => {
+            const sc = p.source?.config ?? null;
+            const repoName = sc?.repo_name ? (sc.owner ? `${sc.owner}/${sc.repo_name}` : sc.repo_name) : '';
+            return {
+              name: p.name ?? '',
+              subdomain: p.subdomain ?? '',
+              url: cfProjectUrl(p),
+              productionBranch: p.production_branch || sc?.production_branch || '',
+              repoName,
+              latestStatus: p.latest_deployment?.latest_stage?.status ?? '',
+              latestAt: p.latest_deployment?.created_on ?? '',
+            };
+          })
+          .filter((p) => p.name !== '')
+          .sort((a, b) => a.name.localeCompare(b.name));
+        return NextResponse.json({
+          ok: true,
+          projects: mapped,
+          projectsCount: mapped.length,
+          tokenSource: cfg.source,
+          accountId: cfg.accountId,
+        });
+      } catch (e) {
+        lastError = e;
+      }
     }
+    return NextResponse.json(
+      {
+        ok: false,
+        error: `فشل جلب مشاريع كلودفلير: ${lastError instanceof Error ? lastError.message : 'خطأ غير معروف'} — تأكد من التوكن بصلاحية Cloudflare Pages · Edit على هذا الحساب (بقسم Runtime variables and secrets أو ببطاقة الربط بلوحة القيادة).`,
+      },
+      { status: 502 },
+    );
   }
 
   if (body.action === 'deploy_stop' || body.action === 'deploy_resume') {
