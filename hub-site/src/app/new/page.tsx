@@ -81,6 +81,7 @@ export default function NewTenantPage() {
   const [cfProjects, setCfProjects] = useState<CfProjectOption[]>([]);
   const [cfLoading, setCfLoading] = useState(true);
   const [cfError, setCfError] = useState<string | null>(null);
+  const [cfLoaded, setCfLoaded] = useState(false);
 
   const loadProjects = useCallback(async () => {
     setCfLoading(true);
@@ -89,13 +90,17 @@ export default function NewTenantPage() {
       const res = await callProjectApi({ action: 'cf_projects' });
       if (res.ok && Array.isArray(res.projects)) {
         setCfProjects(res.projects);
+        setCfError(null);
       } else if (res.error) {
         setCfError(res.error);
+      } else {
+        setCfError('رد غير متوقع من السيرفر أثناء جلب المشاريع.');
       }
     } catch {
       setCfError('تعذّر جلب المشاريع من كلودفلير.');
     } finally {
       setCfLoading(false);
+      setCfLoaded(true);
     }
   }, []);
 
@@ -289,6 +294,9 @@ export default function NewTenantPage() {
               <p className="muted"><span className="spin dark" /> جارٍ جلب مشاريعك من كلودفلير…</p>
             ) : cfProjects.length > 0 ? (
               <>
+                <p className="small" style={{ marginTop: 0, marginBottom: 12 }}>
+                  مشاريع Pages بحسابك: <b style={{ color: 'var(--green)' }}>{cfProjects.length}</b> — اختر مشروع الزبون:
+                </p>
                 <div className="proj-grid" role="radiogroup" aria-label="مشاريع Cloudflare">
                   {cfProjects.map((p) => (
                     <button
@@ -348,11 +356,27 @@ export default function NewTenantPage() {
               </>
             ) : (
               <>
-                <InfoNote tone="gold" title="قائمة المشاريع ما وصلت">
-                  أكمل «ربط كلودفلير» من لوحة القيادة (رقم الحساب + التوكن) حتى تطلع مشاريعك الحقيقية هنا.
-                  أو اكتب اسم المشروع يدوياً بالأسفل — بس تأكد من تطابقه حرفياً مع لوحة Cloudflare.
-                </InfoNote>
-                {cfError ? <p className="small faint">{cfError}</p> : null}
+                {cfError ? (
+                  <>
+                    <InfoNote tone="red" title="تعذّر جلب المشاريع من كلودفلير">
+                      الربط بعده ما مكتمل أو التوكن مرفوض من كلودفلير. أكمل «ربط كلودفلير» من لوحة القيادة
+                      (رقم الحساب + توكن بصلاحية Cloudflare Pages · Edit) وحدّث التوكن بقسم
+                      Runtime variables and secrets عند الحاجة، بعدها اضغط «إعادة جلب المشاريع».
+                      أو اكتب اسم المشروع يدوياً بالأسفل — بس تأكد من تطابقه حرفياً مع لوحة Cloudflare.
+                    </InfoNote>
+                    <p className="notice error"><CircleAlert /><span>{cfError}</span></p>
+                  </>
+                ) : cfLoaded ? (
+                  <InfoNote tone="gold" title="الربط جاهز بس ما وجدنا مشاريع Pages بهذا الحساب بعد">
+                    أنشئ مشروع Pages من لوحة Cloudflare أولاً (أو تأكد إنك مختار الحساب الصحيح)،
+                    بعدها اضغط «إعادة جلب المشاريع». أو اكتب اسم المشروع يدوياً بالأسفل — بس تأكد من تطابقه حرفياً.
+                  </InfoNote>
+                ) : (
+                  <InfoNote tone="gold" title="قائمة المشاريع ما وصلت">
+                    أكمل «ربط كلودفلير» من لوحة القيادة (رقم الحساب + التوكن) حتى تطلع مشاريعك الحقيقية هنا.
+                    أو اكتب اسم المشروع يدوياً بالأسفل — بس تأكد من تطابقه حرفياً مع لوحة Cloudflare.
+                  </InfoNote>
+                )}
                 <div className="form-grid">
                   <F label="اسم مشروع Cloudflare (يدوي)" hint="الاسم بالضبط كما هو بلوحة Cloudflare — هذا ما يبحث عنه زر الإيقاف.">
                     <input
