@@ -6,11 +6,11 @@ import { usePathname, useRouter } from 'next/navigation';
 import type { User } from '@supabase/supabase-js';
 import {
   Activity, Bell, CircleAlert, CloudOff, LayoutDashboard, Lock, LogOut, Mail,
-  OctagonX, Search, ShieldAlert, TriangleAlert, UserPlus, Users, Wallet, X,
+  MessageCircle, OctagonX, Search, ShieldAlert, TriangleAlert, UserPlus, Users, Wallet, X,
   type LucideIcon,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { daysLeft, fmtDateTime } from '@/lib/format';
+import { daysLeft, fmtDate, fmtDateTime } from '@/lib/format';
 import { Avatar, Brand, eventMeta } from '@/components/ui';
 import { SearchPalette } from '@/components/SearchPalette';
 
@@ -56,6 +56,16 @@ interface NotifItem {
   href: string;
   when?: string;
   tag?: string;
+  waHref?: string;
+}
+
+/** رابط واتساب برسالة تذكير جاهزة للزبون (إن وُجد رقم هاتف). */
+function remindWaHref(name: string, phone: string | null | undefined, endIso: string | null): string | undefined {
+  const d = (phone ?? '').replace(/\D/g, '');
+  if (!d) return undefined;
+  const wa = d.startsWith('964') ? d : d.startsWith('0') ? `964${d.slice(1)}` : d;
+  const text = `مرحباً ${name}،\nتذكير من منصة واحة: اشتراك موقعك ينتهي بتاريخ ${fmtDate(endIso)}.\nلتجنّب إيقاف الموقع، يرجى تجديد الاشتراك قبل هذا التاريخ.\nشكراً لثقتك بنا.`;
+  return `https://wa.me/${wa}?text=${encodeURIComponent(text)}`;
 }
 interface NotifGroup {
   key: string;
@@ -96,6 +106,9 @@ export default function Shell({ children }: { children: ReactNode }) {
   const [trayOpen, setTrayOpen] = useState(false);
   const [notifGroups, setNotifGroups] = useState<NotifGroup[]>([]);
   const [notifLoading, setNotifLoading] = useState(false);
+  const [todaySummary, setTodaySummary] = useState<{
+    active: number; expSoon: number; blocked: number; suspended: number; lastRun?: string;
+  } | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
 
   // Ctrl+K (أو Ctrl+Shift+P) — فتح البحث الشامل من أي صفحة
@@ -116,13 +129,13 @@ export default function Shell({ children }: { children: ReactNode }) {
       db.from('central_events').select('*, tenants(name, slug)').order('created_at', { ascending: false }).limit(12),
       db
         .from('tenants')
-        .select('id, slug, name, stage, deploy_status, subscriptions(current_period_end)')
+        .select('id, slug, name, stage, deploy_status, owner_phone, subscriptions(current_period_end)')
         .order('created_at', { ascending: false })
         .limit(500),
     ]);
 
     type TenantLite = {
-      id: string; slug: string; name: string; stage: string; deploy_status: string;
+      id: string; slug: string; name: string; stage: string; deploy_status: string; owner_phone: string | null;
       subscriptions?: { current_period_end?: string } | { current_period_end?: string }[] | null;
     };
     const tenants = (tRes.data ?? []) as unknown as TenantLite[];
@@ -148,6 +161,7 @@ export default function Shell({ children }: { children: ReactNode }) {
             ? `انتهى منذ ${Math.abs(left)} يوم — جدّد الاشتراك من ملفه أو أوقف واجهته.`
             : 'افتح ملفه لتجديد الاشتراك أو إيقاف واجهته من كلودفلير.',
           href,
+          waHref: remindWaHref(t.name, t.owner_phone, subEnd(t)),
         });
       } else if (left !== null && left < 0) {
         critical.push({
@@ -155,6 +169,7 @@ export default function Shell({ children }: { children: ReactNode }) {
           title: `انتهى اشتراك ${t.name} منذ ${Math.abs(left)} يوم`,
           desc: 'سجّل دفعة بأقرب وقت، وإلا سيتوقف الموقع تلقائياً حسب إعدادات الأتمتة.',
           href,
+          waHref: remindWaHref(t.name, t.owner_phone, subEnd(t)),
         });
       }
       if (t.deploy_status === 'stopped') {
@@ -172,6 +187,7 @@ export default function Shell({ children }: { children: ReactNode }) {
           title: `ينتهي اشتراك ${t.name} ${left === 0 ? 'اليوم' : `بعد ${left} يوم`}`,
           desc: 'سجّل دفعة من ملفه قبل الانتهاء.',
           href,
+          waHref: remindWaHref(t.name, t.owner_phone, subEnd(t)),
         });
       }
     }
@@ -190,6 +206,16 @@ export default function Shell({ children }: { children: ReactNode }) {
       href: ev.tenants ? `/tenants/${ev.tenants.slug}` : '/events',
       when: fmtDateTime(ev.created_at),
     }));
+
+    // ملخص اليوم: عدّادات حية + نتيجة آخر فحص إيقاف تلقائي
+    const lastRunEv = ((eRes.data ?? []) as unknown as EventLite[]).find((ev) => ev.type === 'auto_pause_run');
+    setTodaySummary({
+      active: tenants.filter((t) => t.stage === 'active').length,
+      expSoon: warn.length,
+      blocked: tenants.filter((t) => t.stage === 'blocked').length,
+      suspended: tenants.filter((t) => t.deploy_status === 'stopped').length,
+      lastRun: lastRunEv ? `${lastRunEv.message} — ${fmtDateTime(lastRunEv.created_at)}` : undefined,
+    });
 
     const groups: NotifGroup[] = [];
     if (critical.length) groups.push({ key: 'critical', title: 'حرجة — تحتاج إجراء فوري', tone: 'red', Icon: OctagonX, items: critical.slice(0, 8) });
@@ -320,6 +346,18 @@ export default function Shell({ children }: { children: ReactNode }) {
                 <X size={16} />
               </button>
             </span>
+            {todaySummary ? (
+              <span className="notif-summary">
+                <span className="notif-summary-head">ملخص اليوم</span>
+                <span className="notif-summary-grid">
+                  <span><b>{todaySummary.active}</b> زبون نشط</span>
+                  <span><b>{todaySummary.expSoon}</b> ينتهي خلال أسبوع</span>
+                  <span><b>{todaySummary.blocked}</b> مسدود</span>
+                  <span><b>{todaySummary.suspended}</b> واجهة موقوفة</span>
+                </span>
+                {todaySummary.lastRun ? <span className="notif-summary-run">{todaySummary.lastRun}</span> : null}
+              </span>
+            ) : null}
             {notifLoading && notifGroups.length === 0 ? (
               <span className="notif-empty"><span className="spin dark" /> جارٍ جلب الإشعارات…</span>
             ) : notifGroups.length === 0 ? (
@@ -329,14 +367,21 @@ export default function Shell({ children }: { children: ReactNode }) {
                 <span key={g.key} className="notif-group">
                   <span className={`notif-group-title ${g.tone}`}><g.Icon size={14} /> {g.title}</span>
                   {g.items.map((it) => (
-                    <Link key={it.id} href={it.href} className="notif-item" onClick={() => setTrayOpen(false)}>
-                      <span className={`notif-ic ${it.tone}`}><g.Icon /></span>
-                      <span className="notif-body">
-                        <span className="notif-title">{it.title}{it.tag ? <span className={`notif-tag ${it.tone}`}>{it.tag}</span> : null}</span>
-                        {it.desc ? <span className="notif-desc">{it.desc}</span> : null}
-                        {it.when ? <span className="notif-when">{it.when}</span> : null}
-                      </span>
-                    </Link>
+                    <span key={it.id} className="notif-row">
+                      <Link href={it.href} className="notif-item" onClick={() => setTrayOpen(false)}>
+                        <span className={`notif-ic ${it.tone}`}><g.Icon /></span>
+                        <span className="notif-body">
+                          <span className="notif-title">{it.title}{it.tag ? <span className={`notif-tag ${it.tone}`}>{it.tag}</span> : null}</span>
+                          {it.desc ? <span className="notif-desc">{it.desc}</span> : null}
+                          {it.when ? <span className="notif-when">{it.when}</span> : null}
+                        </span>
+                      </Link>
+                      {it.waHref ? (
+                        <a className="notif-wa" href={it.waHref} target="_blank" rel="noreferrer" title="إرسال تذكير تجديد عبر واتساب — الرسالة مكتوبة وجاهزة">
+                          <MessageCircle size={15} /> إرسال
+                        </a>
+                      ) : null}
+                    </span>
                   ))}
                 </span>
               ))
