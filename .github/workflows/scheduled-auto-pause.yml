@@ -1,0 +1,29 @@
+# Daily scheduled auto-pause for Wahaa Hub.
+# Runs at 00:00 UTC = 03:00 Asia/Baghdad: billing cycle + stop Pages frontends
+# whose subscription expired beyond the grace period configured on the hub dashboard.
+# Required repo secret: HUB_CRON_SECRET (same value as the Worker's Runtime secret).
+name: Scheduled auto-pause
+
+on:
+  schedule:
+    - cron: "0 0 * * *"
+  workflow_dispatch:
+
+jobs:
+  auto-pause:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger hub auto-pause check
+        env:
+          HUB_CRON_SECRET: ${{ secrets.HUB_CRON_SECRET }}
+        run: |
+          if [ -z "$HUB_CRON_SECRET" ]; then
+            echo "Missing repo secret HUB_CRON_SECRET - set it in GitHub repo settings (Actions secrets)."
+            exit 1
+          fi
+          curl -fsS -X POST "https://wahaa-hub.huhujaha11223.workers.dev/api/project" \
+            -H "Content-Type: application/json" \
+            -H "x-cron-secret: $HUB_CRON_SECRET" \
+            -d '{"action":"auto_pause_due","source":"github-schedule"}'
+          echo
+          echo "Auto-pause check completed."

@@ -41,8 +41,14 @@ export interface ProjectApiResult {
   ok: boolean;
   error?: string;
   paused?: string[];
+  stopped?: string[];
   failed?: { slug?: string; error?: string }[];
   count?: number;
+  disabled?: boolean;
+  graceDays?: number;
+  due?: number;
+  checked?: number;
+  billingWarning?: string;
   cloudflareReady?: boolean;
   hasToken?: boolean;
   hasAccountId?: boolean;

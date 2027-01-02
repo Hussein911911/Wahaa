@@ -208,7 +208,14 @@ export default function TenantDetailPage() {
       tenant_id: tenant!.id,
       type: 'tenant_updated',
       message: `حُدّث ملف الزبون ${tenant!.name} (${tenant!.slug})`,
-      details: { slug: edit.slug },
+      details: {
+        slug: edit.slug,
+        plan: editPlan,
+        sub_status: editSubStatus,
+        period_end: editPeriodEnd || null,
+        deploy_project: edit.deploy_project ?? null,
+        deploy_status: tenant!.deploy_status ?? null,
+      },
     });
     setBusy(false);
     setMsg('حُفظت التعديلات بنجاح.');

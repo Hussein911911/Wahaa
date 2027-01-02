@@ -314,11 +314,11 @@ function suspendedWorkerJs(tenantName: string): string {
   const html =
     '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
-    '<title>موقوف مؤقتاً</title></head><body style="font-family:Tahoma,Arial,sans-serif;' +
+    '<title>تم الإيقاف لأغراض الصيانة</title></head><body style="font-family:Tahoma,Arial,sans-serif;' +
     'background:#0f1713;color:#edf3ee;min-height:100vh;margin:0;display:flex;align-items:center;' +
     'justify-content:center;text-align:center;padding:24px">' +
-    `<main><h1>الموقع موقوف مؤقتاً</h1><p>تم إيقاف موقع ${escapeHtml(tenantName)} مؤقتاً من إدارة المنصة.</p>` +
-    '<p>يرجى مراجعة الإدارة لاستكمال الاشتراك.</p></main></body></html>';
+    `<main><h1>تم الإيقاف لأغراض الصيانة</h1><p>تم إيقاف موقع ${escapeHtml(tenantName)} مؤقتاً لأغراض الصيانة من إدارة المنصة.</p>` +
+    '<p>نعتذر عن الإزعاج — نعمل على إعادة الموقع للخدمة قريباً. لاستفساراتكم يرجى مراجعة إدارة الموقع.</p></main></body></html>';
   return `export default { async fetch() { return new Response(${JSON.stringify(html)}, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } }); } };`;
 }
 
@@ -446,6 +446,110 @@ async function deployResume(db: ReturnType<typeof hubClientWithUserToken>, t: No
   }
 }
 
+/* ─── الإيقاف التلقائي المجدول ──────────────────────────────────────────────
+ * يُستدعى يومياً من مجدول خارجي (GitHub Actions) بسرّ HUB_CRON_SECRET، أو يدوياً
+ * من لوحة القيادة كمدير. يوقف واجهات Pages للزبائن الذين انتهى اشتراكهم منذ أكثر
+ * من فترة السماح (auto_pause_grace_days). الداتابيس تُوقف بالمسار نفسه إن توفر
+ * توكن الإدارة وكانت معزولة. كل تشغيل يُسجَّل بحدث auto_pause_run. */
+function serviceClient(): ReturnType<typeof hubClientWithUserToken> | null {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? '';
+  const key = envValue('SUPABASE_SERVICE_ROLE_KEY').trim();
+  if (!url || !key) return null;
+  return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+}
+
+async function runAutoPauseDue(
+  db: ReturnType<typeof hubClientWithUserToken>,
+  via: 'cron' | 'admin',
+): Promise<Response> {
+  const { data: settings } = await db
+    .from('platform_settings')
+    .select('key, value')
+    .in('key', ['auto_pause', 'auto_pause_grace_days']);
+  const smap = new Map<string, unknown>();
+  for (const r of (settings ?? []) as { key: string; value: unknown }[]) smap.set(r.key, r.value);
+  const enabled = smap.get('auto_pause') === true || smap.get('auto_pause') === 'true';
+  if (!enabled) {
+    return NextResponse.json({
+      ok: true, disabled: true, stopped: [], failed: [], checked: 0, due: 0,
+      error: 'الإيقاف التلقائي مطفي — فعّله من بطاقة الأتمتة بلوحة القيادة أولاً.',
+    });
+  }
+  const graceRaw = Number(smap.get('auto_pause_grace_days') ?? 0);
+  const graceDays = Number.isFinite(graceRaw) ? Math.min(60, Math.max(0, Math.floor(graceRaw))) : 0;
+
+  let billingWarning: string | undefined;
+  try {
+    const { error: rpcErr } = await db.rpc('run_billing_cycle');
+    if (rpcErr) billingWarning = rpcErr.message;
+  } catch (e) {
+    billingWarning = e instanceof Error ? e.message : 'تعذّر تشغيل دورة الفوترة';
+  }
+
+  const cutoff = new Date(Date.now() - graceDays * 86_400_000).toISOString();
+  const { data, error } = await db
+    .from('tenants')
+    .select(
+      'id, slug, name, isolation, project_ref, project_status, deploy_type, deploy_project, deploy_url, deploy_status, deploy_last_good_id, subscriptions(current_period_end, status)',
+    )
+    .eq('deploy_status', 'live')
+    .not('deploy_project', 'is', null);
+  if (error) {
+    return NextResponse.json({ ok: false, error: `تعذّر جلب الزبائن المستحقين للفحص: ${error.message}` }, { status: 500 });
+  }
+
+  type DueRow = NonNullable<TenantRow> & {
+    subscriptions?: { current_period_end?: string; status?: string } | { current_period_end?: string; status?: string }[] | null;
+  };
+  const rows = (data ?? []) as unknown as DueRow[];
+  const due = rows.filter((r) => {
+    if ((r.deploy_type ?? 'pages') !== 'pages') return false;
+    const sub = Array.isArray(r.subscriptions) ? r.subscriptions[0] : r.subscriptions;
+    const end = sub?.current_period_end ? new Date(sub.current_period_end).getTime() : NaN;
+    return Number.isFinite(end) && new Date(end).toISOString() <= cutoff;
+  });
+
+  const stopped: string[] = [];
+  const failed: { slug?: string; error?: string }[] = [];
+  for (const r of due) {
+    const tenantRow: NonNullable<TenantRow> = {
+      id: r.id, slug: r.slug, name: r.name, isolation: r.isolation,
+      project_ref: r.project_ref, project_status: r.project_status,
+      deploy_type: r.deploy_type, deploy_project: r.deploy_project,
+      deploy_url: r.deploy_url, deploy_status: r.deploy_status,
+      deploy_last_good_id: r.deploy_last_good_id,
+    };
+    const res = await deployStop(db, tenantRow);
+    const j = (await res.json().catch(() => ({ ok: false }))) as { ok?: boolean; error?: string };
+    if (j.ok) {
+      stopped.push(r.slug);
+      if (r.isolation === 'siloed' && r.project_ref && managementToken()) {
+        try {
+          const m = await callManagementApi('pause', r.project_ref);
+          if (m.ok) await markPaused(db, tenantRow, 'auto_pause_due');
+        } catch {
+          /* إيقاف الواجهة تم — فشل إيقاف الداتابيس لا يلغي التقدم */
+        }
+      }
+    } else {
+      failed.push({ slug: r.slug, error: j.error ?? 'فشل الإيقاف' });
+      if (res.status === 503) break; // الربط غير مكتمل — الباقي بلا جدوى
+    }
+  }
+
+  await db.from('central_events').insert({
+    tenant_id: null,
+    type: 'auto_pause_run',
+    message: `فحص الإيقاف التلقائي (${via === 'cron' ? 'مجدول' : 'يدوي'}): أُوقفت ${stopped.length} واجهة${failed.length ? ` وفشل ${failed.length}` : ''}${billingWarning ? ' — ملاحظة دورة الفوترة: ' + billingWarning : ''}`,
+    details: { via, grace_days: graceDays, checked: rows.length, due: due.length, stopped, failed },
+  });
+
+  return NextResponse.json({
+    ok: true, stopped, failed, checked: rows.length, due: due.length, graceDays,
+    ...(billingWarning ? { billingWarning } : {}),
+  });
+}
+
 // POST { action: 'pause'|'restore', tenant_id?|slug?|project_ref? }
 // POST { action: 'pause_blocked' }  → إيقاف كل الزبائن المسدودين المعزولين دفعة واحدة
 // POST { action: 'deploy_stop'|'deploy_resume', tenant_id?|slug? } → إيقاف/استعادة واجهة Cloudflare Pages
@@ -455,9 +559,31 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: 'طلب غير صالح: action مطلوب.' }, { status: 400 });
   }
 
+  // المجدول الخارجي (GitHub Actions): سر منفصل بعميل خدمة — بلا جلسة مستخدم
+  if (body.action === 'auto_pause_due') {
+    const cronSecret = envValue('HUB_CRON_SECRET').trim();
+    const hdr = (request.headers.get('x-cron-secret') ?? '').trim();
+    const auth = request.headers.get('authorization') ?? '';
+    const bearer = auth.startsWith('Bearer ') ? auth.slice('Bearer '.length).trim() : '';
+    if (cronSecret && (hdr === cronSecret || bearer === cronSecret)) {
+      const svc = serviceClient();
+      if (!svc) {
+        return NextResponse.json(
+          { ok: false, error: 'تعذّر التشغيل المجدول: SUPABASE_SERVICE_ROLE_KEY غير مضبوط على سيرفر الهب (Runtime secret). لم يُغيَّر شيء.' },
+          { status: 503 },
+        );
+      }
+      return runAutoPauseDue(svc, 'cron');
+    }
+  }
+
   const gate = await requireAdmin(request);
   if ('error' in gate && gate.error) return gate.error;
   const db = gate.db!;
+
+  if (body.action === 'auto_pause_due') {
+    return runAutoPauseDue(db, 'admin');
+  }
 
   if (body.action === 'pause_blocked') {
     if (!managementToken()) {
@@ -532,6 +658,12 @@ export async function POST(request: Request) {
     if (upErr) {
       return NextResponse.json({ ok: false, error: upErr.message }, { status: 500 });
     }
+    await db.from('central_events').insert({
+      tenant_id: null,
+      type: 'cloudflare_linked',
+      message: `حُفظ ربط كلودفلير ونجح اختبار الاتصال — ${projectsCount} مشروع Pages بالحساب`,
+      details: { account_id: accountId, projects_count: projectsCount, token_updated: Boolean(tokenInput) },
+    });
     return NextResponse.json({ ok: true, cloudflareReady: true, hasToken: true, hasAccountId: true, accountId, projectsCount });
   }
 
