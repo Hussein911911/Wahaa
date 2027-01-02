@@ -144,8 +144,8 @@ export default function Shell({ children }: { children: ReactNode }) {
       return s?.current_period_end ?? null;
     };
 
-    // تدرّج الأهمية: حرجة (مسدود ← منتهٍ ← واجهة موقوفة) ثم تنبيهات الاشتراك ثم النشاط.
-    // «منتهٍ» يُحسب من تاريخ انتهاء الاشتراك مباشرة حتى لو لم تتحدث المرحلة بعد بدورة فوترة.
+    // تدرّج الأهمية: حرجة (موقوف ← منتهي ← واجهة موقوفة) ثم تنبيهات الاشتراك ثم النشاط.
+    // «منتهي» يُحسب من تاريخ انتهاء الاشتراك مباشرة حتى لو لم تتحدث المرحلة بعد بفحص التجديد اليومي.
     type Graded = NotifItem & { rank: number; left: number };
     const critical: Graded[] = [];
     const warn: Graded[] = [];
@@ -155,8 +155,8 @@ export default function Shell({ children }: { children: ReactNode }) {
       const leftKey = left ?? 9999;
       if (t.stage === 'blocked') {
         critical.push({
-          id: `blocked-${t.id}`, tone: 'red', rank: 0, left: leftKey, tag: 'مسدود',
-          title: `اشتراك مسدود: ${t.name}`,
+          id: `blocked-${t.id}`, tone: 'red', rank: 0, left: leftKey, tag: 'موقوف',
+          title: `اشتراك موقوف: ${t.name}`,
           desc: left !== null && left < 0
             ? `انتهى منذ ${Math.abs(left)} يوم — جدّد الاشتراك من ملفه أو أوقف واجهته.`
             : 'افتح ملفه لتجديد الاشتراك أو إيقاف واجهته من كلودفلير.',
@@ -165,7 +165,7 @@ export default function Shell({ children }: { children: ReactNode }) {
         });
       } else if (left !== null && left < 0) {
         critical.push({
-          id: `overdue-${t.id}`, tone: 'red', rank: 1, left: leftKey, tag: 'منتهٍ',
+          id: `overdue-${t.id}`, tone: 'red', rank: 1, left: leftKey, tag: 'منتهي',
           title: `انتهى اشتراك ${t.name} منذ ${Math.abs(left)} يوم`,
           desc: 'سجّل دفعة بأقرب وقت، وإلا سيتوقف الموقع تلقائياً حسب إعدادات الأتمتة.',
           href,
@@ -174,8 +174,8 @@ export default function Shell({ children }: { children: ReactNode }) {
       }
       if (t.deploy_status === 'stopped') {
         critical.push({
-          id: `stopped-${t.id}`, tone: 'red', rank: 2, left: leftKey, tag: 'واجهة موقوفة',
-          title: `واجهة موقوفة: ${t.name}`,
+          id: `stopped-${t.id}`, tone: 'red', rank: 2, left: leftKey, tag: 'الموقع متوقف',
+          title: `الموقع متوقف للصيانة: ${t.name}`,
           desc: 'الزوار يشوفون صفحة «تم الإيقاف لأغراض الصيانة» — فعّلها من ملفه عند الدفع.',
           href,
         });
@@ -183,7 +183,7 @@ export default function Shell({ children }: { children: ReactNode }) {
       if (left !== null && left >= 0 && left <= 7 && t.stage !== 'blocked') {
         warn.push({
           id: `warn-${t.id}`, tone: 'amber', rank: 0, left: leftKey,
-          tag: left <= 3 ? 'بعد قليل' : 'قريب',
+          tag: left <= 3 ? 'تجديد عاجل' : 'اقترب التجديد',
           title: `ينتهي اشتراك ${t.name} ${left === 0 ? 'اليوم' : `بعد ${left} يوم`}`,
           desc: 'سجّل دفعة من ملفه قبل الانتهاء.',
           href,
@@ -219,7 +219,7 @@ export default function Shell({ children }: { children: ReactNode }) {
 
     const groups: NotifGroup[] = [];
     if (critical.length) groups.push({ key: 'critical', title: 'حرجة — تحتاج إجراء فوري', tone: 'red', Icon: OctagonX, items: critical.slice(0, 8) });
-    if (warn.length) groups.push({ key: 'warn', title: 'تنبيهات الاشتراك القريبة', tone: 'amber', Icon: TriangleAlert, items: warn.slice(0, 6) });
+    if (warn.length) groups.push({ key: 'warn', title: 'مواعيد التجديد القريبة', tone: 'amber', Icon: TriangleAlert, items: warn.slice(0, 6) });
     if (activity.length) groups.push({ key: 'activity', title: 'آخر النشاط', tone: 'sky', Icon: Activity, items: activity.slice(0, 8) });
     setNotifGroups(groups);
   }, []);
@@ -350,10 +350,10 @@ export default function Shell({ children }: { children: ReactNode }) {
               <span className="notif-summary">
                 <span className="notif-summary-head">ملخص اليوم</span>
                 <span className="notif-summary-grid">
-                  <span><b>{todaySummary.active}</b> زبون نشط</span>
+                  <span><b>{todaySummary.active}</b> اشتراك فعّال</span>
                   <span><b>{todaySummary.expSoon}</b> ينتهي خلال أسبوع</span>
-                  <span><b>{todaySummary.blocked}</b> مسدود</span>
-                  <span><b>{todaySummary.suspended}</b> واجهة موقوفة</span>
+                  <span><b>{todaySummary.blocked}</b> موقوف</span>
+                  <span><b>{todaySummary.suspended}</b> موقع متوقف</span>
                 </span>
                 {todaySummary.lastRun ? <span className="notif-summary-run">{todaySummary.lastRun}</span> : null}
               </span>

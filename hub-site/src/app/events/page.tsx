@@ -99,7 +99,7 @@ export default function EventsPage() {
     <>
       <PageHead
         title="سجل الأحداث"
-        desc="سجل زمني لكل ما يصير بالمنصة — من إنشاء زبون ودفعة وتجديد، إلى سدّ وإيقاف واجهة وفحص إيقاف تلقائي. كل عملية تُسجَّل هنا تلقائياً مع تفاصيلها الكاملة حتى ما تضيع أي متابعة."
+        desc="سجل زمني لكل ما يحدث بالمنصة — من إنشاء زبون ودفع وتجديد، إلى إيقاف اشتراك وإيقاف موقع وفحص إيقاف تلقائي. كل عملية تُسجَّل هنا تلقائياً مع تفاصيلها الكاملة حتى لا تضيع أي متابعة."
       >
         <button className="btn" disabled={loading} onClick={() => void load(true)} title="جلب آخر الأحداث الآن">
           <RefreshCw size={16} className={loading ? 'rotating' : undefined} /> تحديث
@@ -126,7 +126,7 @@ export default function EventsPage() {
         <div className="card-head">
           <div>
             <h2><Activity /> حركة الأحداث — آخر ٧ أيام</h2>
-            <p className="sub">كل عمود = عدد الأحداث المسجلة بهذاك اليوم. يساعدك تعرف الأيام النشطة بالمنصة.</p>
+            <p className="sub">كل عمود = عدد الأحداث المسجلة في ذلك اليوم. يساعدك على معرفة أيام النشاط بالمنصة.</p>
           </div>
         </div>
         <BarChart

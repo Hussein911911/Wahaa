@@ -88,14 +88,14 @@ export default function TenantsPage() {
 
       <div className="kpis">
         <KpiCard icon={Users} tone="green" value={tenants.length} label="إجمالي الزبائن" sub="بهاي القائمة كلها" />
-        <KpiCard icon={ShieldCheck} tone="sky" value={stageCounts.active ?? 0} label="نشطون" sub="اشتراكهم ساري والموقع يعمل" />
-        <KpiCard icon={TriangleAlert} tone="gold" value={(stageCounts.warn_7d ?? 0) + (stageCounts.warn_3d ?? 0)} label="بمرحلة تحذير" sub="ينتهي اشتراكهم خلال ٧ أيام أو أقل" />
-        <KpiCard icon={OctagonX} tone="red" value={stageCounts.blocked ?? 0} label="مسدودون" sub="انتهى اشتراكهم ولم يجدّدوا" />
+        <KpiCard icon={ShieldCheck} tone="sky" value={stageCounts.active ?? 0} label="اشتراكات فعّالة" sub="سارية ومواقعهم تعمل" />
+        <KpiCard icon={TriangleAlert} tone="gold" value={(stageCounts.warn_7d ?? 0) + (stageCounts.warn_3d ?? 0)} label="يستحقون التجديد" sub="ينتهي اشتراكهم خلال ٧ أيام أو أقل" />
+        <KpiCard icon={OctagonX} tone="red" value={stageCounts.blocked ?? 0} label="موقوفون" sub="انتهى اشتراكهم ولم يجدّدوا" />
       </div>
 
       <p className="small faint" style={{ marginBottom: 14 }}>
-        معنى المراحل: <b style={{ color: '#5eeab0' }}>نشط</b> = اشتراكه ساري · <b style={{ color: '#fcd34d' }}>تحذير أول</b> = باقي ٧ أيام أو أقل ·
-        {' '}<b style={{ color: '#fdba74' }}>تحذير 3 أيام</b> = باقي ٣ أيام أو أقل · <b style={{ color: '#fca5a5' }}>مسدود</b> = انتهى ولم يجدّد.
+        معنى المراحل: <b style={{ color: '#5eeab0' }}>فعّال</b> = اشتراكه ساري · <b style={{ color: '#fcd34d' }}>ينتهي خلال ٧ أيام</b> = يستحق التجديد قريباً ·
+        {' '}<b style={{ color: '#fdba74' }}>ينتهي خلال ٣ أيام</b> = التجديد عاجل · <b style={{ color: '#fca5a5' }}>موقوف لعدم التجديد</b> = انتهى ولم يُجدّد.
         الشريط الملون ببطاقة كل زبون = شگدّ مشى من فترة اشتراكه الحالية.
       </p>
 
@@ -122,10 +122,10 @@ export default function TenantsPage() {
             <option key={v} value={v}>{l}</option>
           ))}
         </select>
-        <select value={deployFilter} onChange={(e) => setDeployFilter(e.target.value)} aria-label="فلترة بحالة الواجهة">
+        <select value={deployFilter} onChange={(e) => setDeployFilter(e.target.value)} aria-label="فلترة بحالة الموقع">
           <option value="all">كل الواجهات</option>
-          <option value="live">واجهة حية</option>
-          <option value="stopped">واجهة موقوفة</option>
+          <option value="live">الموقع يعمل</option>
+          <option value="stopped">الموقع متوقف</option>
         </select>
       </div>
 
@@ -205,11 +205,11 @@ export default function TenantsPage() {
                 <div className="tc-status">
                   <span className="st-dot">
                     <i style={deployOff ? { background: 'var(--red2)' } : undefined} />
-                    الواجهة: {deployOff ? 'موقوفة' : 'تعمل'}
+                    الموقع: {deployOff ? 'متوقف' : 'يعمل'}
                   </span>
                   <span className="st-dot">
                     <i style={projOff ? { background: 'var(--red2)' } : undefined} />
-                    الداتابيس: {projOff ? 'متوقفة' : 'تعمل'}
+                    قاعدة البيانات: {projOff ? 'متوقفة' : 'تعمل'}
                   </span>
                   {!sub ? <DaysPill iso={null} emptyText="بدون اشتراك" /> : null}
                 </div>
@@ -222,10 +222,10 @@ export default function TenantsPage() {
                     className={`btn btn-sm ${t.stage === 'blocked' ? '' : 'btn-danger'}`}
                     disabled={busyId === t.id}
                     onClick={() => setPending(t)}
-                    title={t.stage === 'blocked' ? 'إرجاع اشتراكه لمرحلة نشط' : 'تعليم اشتراكه كمسدود بالهب (إداري فقط — لإطفاء الموقع استخدم زر إيقاف الواجهة بملفه)'}
+                    title={t.stage === 'blocked' ? 'إرجاع اشتراكه إلى «فعّال»' : 'تعليق اشتراكه بالهب (إداري فقط — لإيقاف الموقع فعلياً استخدم زر إيقاف الموقع بملفه)'}
                   >
                     {busyId === t.id ? <span className="spin" /> : t.stage === 'blocked' ? <Unlock size={15} /> : <Lock size={15} />}
-                    {t.stage === 'blocked' ? 'تفعيل فوري' : 'سدّ فوري'}
+                    {t.stage === 'blocked' ? 'تفعيل فوري' : 'إيقاف فوري'}
                   </button>
                 </div>
               </article>
@@ -238,21 +238,21 @@ export default function TenantsPage() {
         open={pending !== null}
         danger={pendingIsBlock}
         icon={pendingIsBlock ? Lock : Unlock}
-        title={pendingIsBlock ? 'سدّ هذا الزبون؟' : 'تفعيل هذا الزبون؟'}
+        title={pendingIsBlock ? 'إيقاف اشتراك هذا الزبون؟' : 'إعادة تفعيل اشتراكه؟'}
         body={
           pendingIsBlock ? (
             <>
-              سيُعلَّم اشتراك <b style={{ color: 'var(--text)' }}>{pending?.name}</b> كمسدود ويُسجَّل حدث بذلك.
+              سيُعلَّم اشتراك <b style={{ color: 'var(--text)' }}>{pending?.name}</b> كموقوف ويُسجَّل حدث بذلك.
               <br />
-              ملاحظة: السدّ من الهب إداري فقط — لإطفاء الموقع فعلياً عن الزوار استخدم زر «إيقاف الواجهة» داخل ملف الزبون.
+              ملاحظة: الإيقاف من الهب إداري فقط — لإيقاف الموقع فعلياً عن الزوار استخدم زر «إيقاف الموقع» داخل ملف الزبون.
             </>
           ) : (
             <>
-              سيُفعَّل اشتراك <b style={{ color: 'var(--text)' }}>{pending?.name}</b> ويرجع لمرحلة «نشط» ويُسجَّل حدث بذلك.
+              سيُفعَّل اشتراك <b style={{ color: 'var(--text)' }}>{pending?.name}</b> ويرجع إلى «فعّال» ويُسجَّل حدث بذلك.
             </>
           )
         }
-        confirmLabel={pendingIsBlock ? 'نعم، سدّ الزبون' : 'نعم، فعّل الزبون'}
+        confirmLabel={pendingIsBlock ? 'نعم، أوقف الاشتراك' : 'نعم، فعّل الاشتراك'}
         busy={busyId !== null}
         onConfirm={() => void confirmToggleBlocked()}
         onCancel={() => setPending(null)}

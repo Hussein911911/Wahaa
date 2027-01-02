@@ -12,7 +12,7 @@ import { supabase } from '@/lib/supabase';
 import { callProjectApi, openProof, setTenantBlocked, type CfProjectOption } from '@/lib/actions';
 import { addMonths, daysLeft, fmtCompactIQD, fmtDate, fmtIQD, revenueByMonth } from '@/lib/format';
 import {
-  methodLabels, planLabels, siteTypeLabels,
+  methodLabels, planLabels, siteTypeLabels, subStatusLabels,
   type CentralEvent, type PaymentTx, type Subscription, type Tenant,
 } from '@/lib/types';
 import {
@@ -111,7 +111,7 @@ export default function TenantDetailPage() {
       return;
     }
     setTenant((t) => (t ? { ...t, maintenance_restore_at: iso } : t));
-    setMsg(`حُفظت الاستعادة المجدولة: ${fmtDate(iso)}. سترجع الواجهة تلقائياً عند الفحص اليومي بعد هذا الوقت (إن كانت الواجهة موقوفة).`);
+    setMsg(`حُفظت الاستعادة المجدولة: ${fmtDate(iso)}. سيُعاد تشغيل الموقع تلقائياً عند الفحص اليومي بعد هذا الوقت (إن كان متوقفاً للصيانة).`);
   }
 
   async function clearRestoreWindow() {
@@ -288,7 +288,7 @@ export default function TenantDetailPage() {
     setErr(null);
     try {
       await setTenantBlocked(tenant!, tenant!.stage !== 'blocked');
-      setMsg(tenant!.stage === 'blocked' ? 'تم تفعيل الزبون.' : 'تم سدّ الزبون.');
+      setMsg(tenant!.stage === 'blocked' ? 'تم إعادة تفعيل الاشتراك.' : 'تم إيقاف الاشتراك.');
       await load();
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'فشل');
@@ -305,7 +305,7 @@ export default function TenantDetailPage() {
     const res = await callProjectApi({ action, tenant_id: tenant!.id });
     setBusy(false);
     if (res.ok) {
-      setMsg(action === 'pause' ? 'تم إيقاف داتابيس المشروع وسُجل الحدث project_paused.' : 'استُعيدت داتابيس المشروع وسُجل الحدث project_restored.');
+      setMsg(action === 'pause' ? 'تم إيقاف قاعدة البيانات المشروع وسُجل الحدث project_paused.' : 'استُعيدت قاعدة البيانات المشروع وسُجل الحدث project_restored.');
       await load();
     } else {
       setErr(res.error ?? 'تعذّر تنفيذ العملية على المشروع.');
@@ -322,12 +322,12 @@ export default function TenantDetailPage() {
     if (res.ok) {
       setMsg(
         action === 'deploy_stop'
-          ? 'أُوقفت واجهة الموقع المنشورة على Cloudflare وسُجل الحدث deploy_stopped.'
-          : 'استُعيد نشر الواجهة وسُجل الحدث deploy_restored.',
+          ? 'أُوقف الموقع المنشور على Cloudflare وسُجّل حدث deploy_stopped.'
+          : 'أُعيد تشغيل الموقع وسُجّل حدث deploy_restored.',
       );
       await load();
     } else {
-      setErr(res.error ?? 'تعذّر تنفيذ العملية على نشر الواجهة.');
+      setErr(res.error ?? 'تعذّر تنفيذ العملية على الموقع المنشور.');
     }
   }
 
@@ -513,7 +513,7 @@ export default function TenantDetailPage() {
           </div>
           <div className="mini-stat">
             <div className="ms-num">
-              {left === null ? '—' : left < 0 ? `منتهٍ منذ ${Math.abs(left)} يوم` : left === 0 ? 'ينتهي اليوم' : left === 1 ? 'يوم واحد' : left === 2 ? 'يومان' : `${left} يوم`}
+              {left === null ? '—' : left < 0 ? `منتهي منذ ${Math.abs(left)} يوم` : left === 0 ? 'ينتهي اليوم' : left === 1 ? 'يوم واحد' : left === 2 ? 'يومان' : `${left} يوم`}
             </div>
             <div className="ms-lbl">الأيام الباقية على اشتراكه</div>
           </div>
@@ -534,15 +534,15 @@ export default function TenantDetailPage() {
             <FileText /> كشف حساب
           </button>
           <button className={`btn ${deployOff ? 'btn-primary' : 'btn-danger'}`} disabled={busy} onClick={() => setCDeploy(true)}>
-            {deployOff ? <><Cloud /> تفعيل الواجهة</> : <><CloudOff /> إيقاف الواجهة</>}
+            {deployOff ? <><Cloud /> إعادة تشغيل الموقع</> : <><CloudOff /> إيقاف الموقع</>}
           </button>
           <button className={`btn ${isBlocked ? '' : 'btn-danger'}`} disabled={busy} onClick={() => setCBlock(true)}>
-            {isBlocked ? <><Unlock /> تفعيل الزبون</> : <><Lock /> سدّ الزبون</>}
+            {isBlocked ? <><Unlock /> إعادة تفعيل الاشتراك</> : <><Lock /> إيقاف الاشتراك</>}
           </button>
         </div>
         <p className="small faint" style={{ marginTop: 8, marginBottom: 0 }}>
-          الفرق بين الزرّين: «إيقاف الواجهة» يطفّي الموقع عن الزوار فعلياً من كلودفلير،
-          أما «سدّ الزبون» فهو تعليم إداري بالهب فقط (يغيّر مرحلة اشتراكه) ولا يطفّي الموقع وحده.
+          الفرق بين الزرّين: «إيقاف الموقع» يوقف الموقع فعلياً عن الزوار من كلودفلير،
+          أما «إيقاف الاشتراك» فهو تعليم إداري بالهب فقط (يغيّر مرحلة الاشتراك) ولا يوقف الموقع وحده.
         </p>
         {left !== null && left <= 7 && !isBlocked ? (
           <p className="small" style={{ color: 'var(--warn)', marginTop: 10, marginBottom: 0 }}>
@@ -597,7 +597,7 @@ export default function TenantDetailPage() {
               {sub ? (
                 <Kv rows={[
                   ['الفئة', <><span className="badge b-gold">{planLabels[sub.plan]}</span> <span className="faint small" dir="ltr">({sub.plan})</span></>],
-                  ['حالة الاشتراك', sub.status === 'active' ? 'نشط' : sub.status === 'blocked' ? 'مسدود' : 'موقوف'],
+                  ['حالة الاشتراك', subStatusLabels[sub.status] ?? sub.status],
                   ['مرحلة الفوترة', <StageBadge stage={tenant.stage} />],
                   ['بداية الفترة', fmtDate(sub.current_period_start)],
                   ['نهاية الفترة', fmtDate(sub.current_period_end)],
@@ -621,8 +621,8 @@ export default function TenantDetailPage() {
                 ['مستودع الكود', tenant.repo_url ? <span dir="ltr">{tenant.repo_url}</span> : dash(null)],
                 ['مشروع Supabase', tenant.project_ref ? <span dir="ltr">{tenant.project_ref}</span> : dash(null)],
                 ['نشر Cloudflare', tenant.deploy_project ? <><span dir="ltr">{tenant.deploy_project}</span> <span className="faint small">({tenant.deploy_type})</span></> : dash(null)],
-                ['حالة الواجهة', <DeployBadge status={tenant.deploy_status} />],
-                ['حالة الداتابيس', <ProjectBadge status={tenant.project_status} />],
+                ['حالة الموقع', <DeployBadge status={tenant.deploy_status} />],
+                ['حالة قاعدة البيانات', <ProjectBadge status={tenant.project_status} />],
               ]} />
               <div className="row">
                 <button className="btn btn-sm" onClick={() => setTab('infra')}>فتح تبويب البنية والنشر <ChevronRight size={15} style={{ transform: 'rotate(180deg)' }} /></button>
@@ -785,7 +785,7 @@ export default function TenantDetailPage() {
           {sub ? (
             <Kv rows={[
               ['فئة الاشتراك الحالية', planLabels[sub.plan] ?? sub.plan],
-              ['حالة الاشتراك', sub.status],
+              ['حالة الاشتراك', subStatusLabels[sub.status] ?? sub.status],
               ['بداية الفترة الحالية', fmtDate(sub.current_period_start)],
               ['نهاية الفترة الحالية', fmtDate(sub.current_period_end)],
             ]} />
@@ -839,34 +839,34 @@ export default function TenantDetailPage() {
               <div className="flow-box">
                 <Globe style={{ color: 'var(--sky)' }} />
                 <b>الزائر يفتح رابط الموقع</b>
-                <span>هذا اللي يشوفه الناس — الواجهة المنشورة على كلودفلير</span>
+                <span>هذا ما يراه الناس — الموقع المنشور على كلودفلير</span>
               </div>
               <div className="flow-arrow"><ChevronLeft /></div>
               <div className="flow-box stop-here">
                 <CloudOff />
-                <b>واجهة Cloudflare — هنا يصير الإيقاف ✅</b>
-                <span>زر «إيقاف الواجهة» بالأسفل يبدّل الواجهة بصفحة «تم الإيقاف لأغراض الصيانة»</span>
+                <b>الموقع على Cloudflare — من هنا يتم الإيقاف ✅</b>
+                <span>زر «إيقاف الموقع» بالأسفل يستبدل الموقع بصفحة «تم الإيقاف لأغراض الصيانة»</span>
               </div>
               <div className="flow-arrow"><ChevronLeft /></div>
               <div className="flow-box safe">
                 <Database />
-                <b>داتابيس Supabase — تبقى سليمة</b>
+                <b>قاعدة البيانات Supabase — تبقى سليمة</b>
                 <span>بيانات الزبون وملفاته ما تُمس أبداً بالإيقاف من كلودفلير</span>
               </div>
             </div>
-            <InfoNote tone="green" title="ليش نخلي الداتابيس شغالة والإيقاف من كلودفلير؟">
+            <InfoNote tone="green" title="ليش نخلي قاعدة البيانات شغالة والإيقاف من كلودفلير؟">
               لأن الإيقاف سببه عدم دفع الاشتراك — مو عقاب ندمّر بيه شغل الزبون.
               الزائر يشوف صفحة التوقف من كلودفلير، وبيانات الزبون محفوظة وكاملة،
-              ومن يدفع نفعّل الواجهة ويرجع الموقع بنفس اللحظة. أما إيقاف الداتابيس الفيزيائي
-              (زر «إيقاف الداتابيس» بالأسفل) فهو خيار ثانوي أشدّ، للمشاريع المعزولة فقط.
+              وعند الدفع نعيد تشغيل الموقع فيرجع بنفس اللحظة. أما إيقاف قاعدة البيانات الفيزيائي
+              (زر «إيقاف قاعدة البيانات» بالأسفل) فهو خيار ثانوي أشدّ، للمشاريع المعزولة فقط.
             </InfoNote>
           </section>
 
           <section className="card">
             <div className="card-head">
               <div>
-                <h2><Cloud /> نشر الواجهة على Cloudflare</h2>
-                <p className="sub">هنا تتحكم بما يراه زوّار الموقع فعلياً — بدون لمس داتابيس الزبون</p>
+                <h2><Cloud /> نشر الموقع على Cloudflare</h2>
+                <p className="sub">هنا تتحكم بما يراه زوّار الموقع فعلياً — بدون لمس قاعدة بيانات الزبون</p>
               </div>
               <DeployBadge status={tenant.deploy_status} />
             </div>
@@ -882,11 +882,11 @@ export default function TenantDetailPage() {
             <ul className="explain-list">
               <li><Check /> <span><b style={{ color: 'var(--text)' }}>عند الإيقاف:</b> تظهر للزوار صفحة «تم الإيقاف لأغراض الصيانة» بدل موقع الزبون، ويُعطَّل النشر التلقائي من Git حتى لا يرجع الموقع وحده.</span></li>
               <li><Check /> <span><b style={{ color: 'var(--text)' }}>عند التفعيل:</b> يرجع فوراً آخر نشر ناجح للموقع كما كان.</span></li>
-              <li><Check /> <span><b style={{ color: 'var(--text)' }}>البيانات:</b> داتابيس الزبون وملفاته لا تُمس أبداً بهذه العملية.</span></li>
+              <li><Check /> <span><b style={{ color: 'var(--text)' }}>البيانات:</b> قاعدة بيانات الزبون وملفاته لا تُمس أبداً بهذه العملية.</span></li>
             </ul>
             <div className="row">
               <button className={`btn btn-lg ${deployOff ? 'btn-primary' : 'btn-danger'}`} disabled={busy} onClick={() => setCDeploy(true)}>
-                {deployOff ? <><Cloud /> تفعيل الواجهة (استعادة النشر)</> : <><CloudOff /> إيقاف الواجهة عن الزوار</>}
+                {deployOff ? <><Cloud /> إعادة تشغيل الموقع</> : <><CloudOff /> إيقاف الموقع عن الزوار</>}
               </button>
             </div>
             <p className="small faint" style={{ marginTop: 10 }}>
@@ -896,8 +896,8 @@ export default function TenantDetailPage() {
             <div className="gold-line" />
             <h3><CalendarClock size={16} style={{ verticalAlign: -3 }} /> استعادة مجدولة (صيانة مؤقتة)</h3>
             <p className="small muted" style={{ marginTop: -4 }}>
-              أوقف الواجهة الآن وحدّد وقتاً ترجع فيه تلقائياً — عند الفحص اليومي (03:00 فجراً بتوقيت بغداد) ستُفعَّل الواجهة
-              وتُسجَّل كحدث، ثم يُمسح الوقت المجدول. يحتاج هجرة <span dir="ltr">20270102_maintenance_window</span> مطبقة مرة واحدة على الداتابيس.
+              أوقف الموقع الآن وحدّد وقتاً يُعاد تشغيله فيه تلقائياً — عند الفحص اليومي (03:00 فجراً بتوقيت بغداد) سيُعاد تشغيل الموقع
+              ويُسجَّل كحدث، ثم يُمسح الوقت المجدول.
             </p>
             {tenant.maintenance_restore_at ? (
               <p className="small" style={{ color: 'var(--warn)', marginTop: 8 }}>
@@ -925,7 +925,7 @@ export default function TenantDetailPage() {
           <section className="card danger-zone">
             <div className="card-head">
               <div>
-                <h2 style={{ color: '#fecaca' }}><Database /> داتابيس الزبون (Supabase)</h2>
+                <h2 style={{ color: '#fecaca' }}><Database /> قاعدة بيانات الزبون (Supabase)</h2>
                 <p className="sub">إيقاف فيزيائي كامل للمشروع — استخدمه فقط مع الزبائن المعزولين الممتنعين عن الدفع</p>
               </div>
               <ProjectBadge status={tenant.project_status} />
@@ -947,7 +947,7 @@ export default function TenantDetailPage() {
             </ul>
             <div className="row">
               <button className={`btn ${projOff ? 'btn-primary' : 'btn-danger'}`} disabled={busy} onClick={() => setCProject(true)}>
-                {projOff ? <><Play /> استعادة الداتابيس (restore)</> : <><Pause /> إيقاف الداتابيس فعلياً (pause)</>}
+                {projOff ? <><Play /> استعادة قاعدة البيانات (restore)</> : <><Pause /> إيقاف قاعدة البيانات فعلياً (pause)</>}
               </button>
             </div>
             <p className="small faint" style={{ marginTop: 10 }}>
@@ -987,7 +987,7 @@ export default function TenantDetailPage() {
           </div>
 
           <h3 style={{ color: 'var(--gold)', marginTop: 22 }}>الاشتراك</h3>
-          <p className="small faint" style={{ marginTop: -4, marginBottom: 12 }}>فئة اشتراكه وتاريخ انتهائه — منها تُحسب الأيام الباقية ومرحلة الفوترة (نشط / تحذير / مسدود).</p>
+          <p className="small faint" style={{ marginTop: -4, marginBottom: 12 }}>فئة اشتراكه وتاريخ انتهائه — منها تُحسب الأيام الباقية ومرحلة الاشتراك (فعّال / يستحق التجديد / موقوف).</p>
           <div className="form-grid">
             <label className="field">
               <span className="lbl">فئة الاشتراك</span>
@@ -1001,11 +1001,11 @@ export default function TenantDetailPage() {
             <label className="field">
               <span className="lbl">حالة الاشتراك</span>
               <select value={editSubStatus} onChange={(e) => setEditSubStatus(e.target.value)}>
-                <option value="active">نشط</option>
-                <option value="blocked">مسدود</option>
-                <option value="paused">موقوف</option>
+                <option value="active">فعّال</option>
+                <option value="blocked">موقوف لعدم التجديد</option>
+                <option value="paused">متوقف مؤقتاً</option>
               </select>
-              <span className="hint">«مسدود» هنا يزامن مرحلة الزبون تلقائياً إلى مسدود.</span>
+              <span className="hint">«موقوف لعدم التجديد» هنا يُزامِن مرحلة الاشتراك تلقائياً إلى «موقوف».</span>
             </label>
             <label className="field">
               <span className="lbl">نهاية الفترة الحالية</span>
@@ -1015,7 +1015,7 @@ export default function TenantDetailPage() {
           </div>
 
           <h3 style={{ color: 'var(--gold)', marginTop: 22 }}>البنية — مشروع Supabase (للتوثيق)</h3>
-          <p className="small faint" style={{ marginTop: -4, marginBottom: 12 }}>حقول اختيارية توثيقية — انسخها من لوحة مشروع الزبون حتى تبقى كل معلومات بنيته مرتبة بملفه. الأساسي منها Project Ref (يحتاجه زر إيقاف الداتابيس).</p>
+          <p className="small faint" style={{ marginTop: -4, marginBottom: 12 }}>حقول اختيارية توثيقية — انسخها من لوحة مشروع الزبون حتى تبقى كل معلومات بنيته مرتبة بملفه. الأساسي منها Project Ref (يحتاجه زر إيقاف قاعدة البيانات).</p>
           <div className="form-grid">
             <label className="field">
               <span className="lbl">نوع العزل</span>
@@ -1023,7 +1023,7 @@ export default function TenantDetailPage() {
                 <option value="siloed">معزول (siloed) — مشروع خاص بالزبون</option>
                 <option value="shared">مشترك (shared)</option>
               </select>
-              <span className="hint">الإيقاف الفيزيائي للداتابيس يعمل للمعزول فقط.</span>
+              <span className="hint">الإيقاف الفيزيائي للقاعدة البيانات يعمل للمعزول فقط.</span>
             </label>
             {field('Project Ref', 'project_ref', 'معرف مشروع الزبون من لوحة Supabase مالته (20 حرفاً).', { dir: 'ltr' })}
             {field('Project URL', 'project_url', 'رابط مشروع الزبون على supabase.co.', { dir: 'ltr' })}
@@ -1034,14 +1034,14 @@ export default function TenantDetailPage() {
             {field('CDN', 'cdn_url', 'رابط شبكة التوصيل الخاصة بموقع الزبون إن وجدت.', { dir: 'ltr' })}
           </div>
 
-          <h3 style={{ color: 'var(--gold)', marginTop: 22 }}>النشر على Cloudflare (لزر إيقاف الواجهة)</h3>
-          <p className="small faint" style={{ marginTop: -4, marginBottom: 12 }}>هذني الحقلين الأهم لزر «إيقاف الواجهة»: انسخهما بالضبط من لوحة Cloudflare مال موقع الزبون.</p>
+          <h3 style={{ color: 'var(--gold)', marginTop: 22 }}>النشر على Cloudflare (لزر إيقاف الموقع)</h3>
+          <p className="small faint" style={{ marginTop: -4, marginBottom: 12 }}>هذني الحقلين الأهم لزر «إيقاف الموقع»: انسخهما بالضبط من لوحة Cloudflare مال موقع الزبون.</p>
           <div className="form-grid">
             <label className="field">
               <span className="lbl">نوع نشر Cloudflare</span>
               <select value={edit.deploy_type ?? 'pages'} onChange={(e) => setEdit({ ...edit, deploy_type: e.target.value })}>
                 <option value="pages">Cloudflare Pages</option>
-                <option value="worker">Cloudflare Worker (إيقاف الواجهة غير مدعوم بعد)</option>
+                <option value="worker">Cloudflare Worker (إيقاف الموقع غير مدعوم بعد)</option>
               </select>
               <span className="hint">مواقع الزبائن (مطاعم/متاجر/صيدليات) تُنشر على Pages عادة.</span>
             </label>
@@ -1121,7 +1121,7 @@ export default function TenantDetailPage() {
         open={cDeploy}
         danger={!deployOff}
         icon={deployOff ? Cloud : CloudOff}
-        title={deployOff ? 'تفعيل واجهة الموقع؟' : 'إيقاف واجهة الموقع عن الزوار؟'}
+        title={deployOff ? 'إعادة تشغيل الموقع؟' : 'إيقاف الموقع عن الزوار؟'}
         body={deployOff ? (
           <>
             سيُستعاد آخر نشر ناجح لموقع <b style={{ color: 'var(--text)' }}>{tenant.name}</b> ويظهر للزوار من جديد،
@@ -1132,10 +1132,10 @@ export default function TenantDetailPage() {
             ستظهر لزوار موقع <b style={{ color: 'var(--text)' }}>{tenant.name}</b> صفحة «تم الإيقاف لأغراض الصيانة» بدل الموقع،
             وسيُعطَّل النشر التلقائي من Git مؤقتاً.
             <br />
-            داتابيس الزبون وبياناته تبقى سليمة بالكامل، والاستعادة فورية عند التفعيل.
+            قاعدة بيانات الزبون وبياناته تبقى سليمة بالكامل، والاستعادة فورية عند التفعيل.
           </>
         )}
-        confirmLabel={deployOff ? 'نعم، فعّل الواجهة' : 'نعم، أوقف الواجهة'}
+        confirmLabel={deployOff ? 'نعم، أعد تشغيل الموقع' : 'نعم، أوقف الموقع'}
         busy={busy}
         onConfirm={() => { setCDeploy(false); void toggleDeploy(); }}
         onCancel={() => setCDeploy(false)}
@@ -1145,7 +1145,7 @@ export default function TenantDetailPage() {
         open={cProject}
         danger={!projOff}
         icon={projOff ? Play : Pause}
-        title={projOff ? 'استعادة داتابيس المشروع؟' : 'إيقاف داتابيس المشروع فعلياً؟'}
+        title={projOff ? 'استعادة قاعدة البيانات المشروع؟' : 'إيقاف قاعدة البيانات المشروع فعلياً؟'}
         body={projOff ? (
           <>
             سيُعاد تشغيل مشروع Supabase الخاص بـ <b style={{ color: 'var(--text)' }}>{tenant.name}</b> وترجع قاعدة بياناته للعمل.
@@ -1157,7 +1157,7 @@ export default function TenantDetailPage() {
             البيانات محفوظة ولن تُحذف، لكن الموقع سيتوقف من الداخل حتى الاستعادة. هذه العملية للزبائن المعزولين الممتنعين عن الدفع فقط.
           </>
         )}
-        confirmLabel={projOff ? 'نعم، استعد المشروع' : 'نعم، أوقف الداتابيس'}
+        confirmLabel={projOff ? 'نعم، استعد المشروع' : 'نعم، أوقف قاعدة البيانات'}
         busy={busy}
         onConfirm={() => { setCProject(false); void toggleProject(); }}
         onCancel={() => setCProject(false)}
@@ -1167,19 +1167,19 @@ export default function TenantDetailPage() {
         open={cBlock}
         danger={!isBlocked}
         icon={isBlocked ? Unlock : Lock}
-        title={isBlocked ? 'تفعيل الزبون؟' : 'سدّ الزبون؟'}
+        title={isBlocked ? 'إعادة تفعيل الاشتراك؟' : 'إيقاف الاشتراك؟'}
         body={isBlocked ? (
           <>
-            سيُفعَّل اشتراك <b style={{ color: 'var(--text)' }}>{tenant.name}</b> ويرجع لمرحلة «نشط» ويُسجَّل حدث بذلك.
+            سيُفعَّل اشتراك <b style={{ color: 'var(--text)' }}>{tenant.name}</b> ويرجع إلى «فعّال» ويُسجَّل حدث بذلك.
           </>
         ) : (
           <>
-            سيُعلَّم اشتراك <b style={{ color: 'var(--text)' }}>{tenant.name}</b> كمسدود ويُسجَّل حدث بذلك.
+            سيُعلَّم اشتراك <b style={{ color: 'var(--text)' }}>{tenant.name}</b> كموقوف ويُسجَّل حدث بذلك.
             <br />
-            ملاحظة مهمة: السدّ هنا إداري بالهب فقط — لإطفاء الموقع فعلياً عن الزوار استخدم زر «إيقاف الواجهة» أعلاه.
+            ملاحظة مهمة: الإيقاف هنا إداري بالهب فقط — لإيقاف الموقع فعلياً عن الزوار استخدم زر «إيقاف الموقع» أعلاه.
           </>
         )}
-        confirmLabel={isBlocked ? 'نعم، فعّل الزبون' : 'نعم، سدّ الزبون'}
+        confirmLabel={isBlocked ? 'نعم، فعّل الاشتراك' : 'نعم، أوقف الاشتراك'}
         busy={busy}
         onConfirm={() => { setCBlock(false); void toggleBlock(); }}
         onCancel={() => setCBlock(false)}
