@@ -7,7 +7,7 @@ import Shell from '@/components/Shell';
 export const metadata: Metadata = {
   title: 'منصة واحة — Hub',
   description: 'الكونسول المركزي لكل مواقع الزبائن',
-  themeColor: '#0b3d2e',
+  themeColor: '#060708',
   manifest: '/manifest.webmanifest',
   icons: {
     icon: [

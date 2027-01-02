@@ -311,14 +311,59 @@ function escapeHtml(s: string): string {
 }
 
 function suspendedWorkerJs(tenantName: string): string {
-  const html =
-    '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">' +
-    '<meta name="viewport" content="width=device-width, initial-scale=1">' +
-    '<title>تم الإيقاف لأغراض الصيانة</title></head><body style="font-family:Tahoma,Arial,sans-serif;' +
-    'background:#0f1713;color:#edf3ee;min-height:100vh;margin:0;display:flex;align-items:center;' +
-    'justify-content:center;text-align:center;padding:24px">' +
-    `<main><h1>تم الإيقاف لأغراض الصيانة</h1><p>تم إيقاف موقع ${escapeHtml(tenantName)} مؤقتاً لأغراض الصيانة من إدارة المنصة.</p>` +
-    '<p>نعتذر عن الإزعاج — نعمل على إعادة الموقع للخدمة قريباً. لاستفساراتكم يرجى مراجعة إدارة الموقع.</p></main></body></html>';
+  const html = `<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="تم الإيقاف لأغراض الصيانة — سنعود للخدمة خلال وقت قصير">
+<title>تم الإيقاف لأغراض الصيانة</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{font-family:'Cairo',Tahoma,Arial,sans-serif;background:#060708;color:#f4f6f7;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;position:relative;overflow:hidden}
+body::before{content:"";position:absolute;inset:0;background:radial-gradient(720px 420px at 50% -8%,rgba(255,255,255,0.09),transparent 62%),radial-gradient(600px 400px at 85% 115%,rgba(255,255,255,0.045),transparent 60%);pointer-events:none}
+.bg-grid{position:absolute;inset:0;background-image:linear-gradient(rgba(255,255,255,0.045) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,0.045) 1px,transparent 1px);background-size:54px 54px;-webkit-mask-image:radial-gradient(ellipse 70% 60% at 50% 42%,#000 30%,transparent 75%);mask-image:radial-gradient(ellipse 70% 60% at 50% 42%,#000 30%,transparent 75%);pointer-events:none}
+.card{position:relative;width:100%;max-width:560px;text-align:center;background:linear-gradient(180deg,rgba(255,255,255,0.055),rgba(255,255,255,0.02));border:1px solid rgba(255,255,255,0.12);border-radius:26px;padding:46px 42px 34px;box-shadow:0 30px 80px -30px rgba(0,0,0,0.85),inset 0 1px 0 rgba(255,255,255,0.08);backdrop-filter:blur(8px);animation:rise .7s cubic-bezier(.22,1,.36,1) both}
+@keyframes rise{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
+.logo{width:68px;height:68px;margin:0 auto 22px;border-radius:19px;display:flex;align-items:center;justify-content:center;background:linear-gradient(140deg,#454d55,#14171a 55%,#070809);border:1px solid rgba(255,255,255,0.18);box-shadow:0 14px 34px -12px rgba(0,0,0,0.8)}
+.pill{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:999px;background:rgba(251,191,36,0.08);border:1px solid rgba(251,191,36,0.35);color:#fcd34d;font-size:13px;font-weight:700}
+.dot{width:8px;height:8px;border-radius:50%;background:#fbbf24;animation:pulse 1.8s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(251,191,36,0.45)}70%{box-shadow:0 0 0 9px rgba(251,191,36,0)}100%{box-shadow:0 0 0 0 rgba(251,191,36,0)}}
+h1{font-size:30px;font-weight:800;line-height:1.5;margin:20px 0 12px;letter-spacing:-.01em}
+.sub{color:#a7b0b8;font-size:15.5px;line-height:1.95}
+.sub strong{color:#f4f6f7}
+.track{direction:ltr;height:6px;border-radius:99px;background:rgba(255,255,255,0.08);overflow:hidden;margin:28px auto 4px;max-width:420px}
+.fill{height:100%;width:38%;border-radius:99px;background:linear-gradient(90deg,transparent,#e8edf0,transparent);animation:slide 1.6s ease-in-out infinite}
+@keyframes slide{0%{transform:translateX(-110%)}100%{transform:translateX(280%)}}
+.btn{margin-top:22px;background:linear-gradient(135deg,#ffffff,#c9d1d9);color:#0a0c0e;border:0;border-radius:13px;padding:13px 26px;font-family:inherit;font-size:15px;font-weight:800;cursor:pointer;transition:filter .15s,transform .15s}
+.btn:hover{filter:brightness(1.07);transform:translateY(-1px)}
+.cd{margin-top:16px;color:#6e777f;font-size:13px}
+.cd b{color:#a7b0b8}
+.foot{margin-top:26px;padding-top:18px;border-top:1px solid rgba(255,255,255,0.09);color:#626b73;font-size:12.5px;line-height:1.9}
+@media (max-width:480px){.card{padding:36px 22px 26px}h1{font-size:24px}.sub{font-size:14.5px}}
+@media (prefers-reduced-motion:reduce){.card,.dot,.fill{animation:none!important}}
+</style>
+</head>
+<body>
+<div class="bg-grid"></div>
+<main class="card">
+<div class="logo"><svg viewBox="0 0 48 48" width="40" height="40" fill="none" aria-hidden="true"><circle cx="34.5" cy="13" r="3.4" fill="#e8edf0"/><path d="M24 41c-.4-6.5.4-11.8 3-16.5M27 24.5c-4.5-1-8.8-.4-12.5 2M27 24.5c-3.8-2.8-8.2-3.6-12.8-2.2M27 24.5c-1.6-4.3-4.9-7.4-9.4-8.8M27 24.5c.8-4.6 3-8.3 6.8-10.6M27 24.5c3.2-3.4 7.3-5 11.8-4.6M27 24.5c4.6-1.2 9.2-.4 13 2.8" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/><path d="M16 41.5c4 1.6 8 2.2 12 1.6M22 44.2c2.4.7 4.8.7 7.2 0" stroke="#9fb0bc" stroke-width="2.2" stroke-linecap="round"/></svg></div>
+<div class="pill"><span class="dot"></span>صيانة مجدولة</div>
+<h1>تم الإيقاف لأغراض الصيانة</h1>
+<p class="sub">موقع <strong>${escapeHtml(tenantName)}</strong> متوقف حالياً بينما يُجري فريقنا أعمال صيانة مجدولة لتحسين الأداء والاستقرار. نعتذر عن الإزعاج — وسنعود للخدمة خلال وقت قصير.</p>
+<div class="track"><div class="fill"></div></div>
+<button class="btn" onclick="location.reload()">تحديث الصفحة الآن</button>
+<p class="cd">سيتم تحديث هذه الصفحة تلقائياً خلال <b id="cdNum">30</b> ثانية</p>
+<div class="foot">منصة واحة · Wahaa — إذا استمر التوقف لفترة طويلة، تواصل مع إدارة الموقع</div>
+</main>
+<script>(function(){var n=30;var el=document.getElementById('cdNum');setInterval(function(){n--;if(n<=0){location.reload();return;}if(el){el.textContent=n;}},1000);})();</script>
+</body>
+</html>`;
   return `export default { async fetch() { return new Response(${JSON.stringify(html)}, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } }); } };`;
 }
 
