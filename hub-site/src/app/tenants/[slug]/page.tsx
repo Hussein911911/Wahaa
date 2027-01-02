@@ -4,9 +4,9 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import {
-  Activity, Banknote, Check, ChevronLeft, ChevronRight, CircleAlert, Cloud, CloudOff,
-  Database, Eye, ExternalLink, Globe, Lock, Mail, Pause, PencilLine, Phone,
-  Play, Server, Unlock,
+  Activity, Banknote, CalendarClock, Check, ChevronLeft, ChevronRight, CircleAlert, Cloud, CloudOff,
+  Database, Eye, ExternalLink, FileText, Globe, Lock, Mail, MessageCircle, Pause, PencilLine, Phone,
+  Play, Printer, Server, Unlock,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { callProjectApi, openProof, setTenantBlocked, type CfProjectOption } from '@/lib/actions';
@@ -20,7 +20,7 @@ import {
   PeriodProgress, ProjectBadge, StageBadge, TimelineItem,
 } from '@/components/ui';
 
-type Tab = 'overview' | 'payments' | 'infra' | 'edit' | 'events';
+type Tab = 'overview' | 'payments' | 'statement' | 'infra' | 'edit' | 'events';
 
 function Kv({ rows }: { rows: [string, ReactNode][] }) {
   return (
@@ -56,6 +56,8 @@ export default function TenantDetailPage() {
   const [cBlock, setCBlock] = useState(false);
   const [cfProjects, setCfProjects] = useState<CfProjectOption[]>([]);
   const [cfProjSearch, setCfProjSearch] = useState('');
+  const [restoreAt, setRestoreAt] = useState('');
+  const [restoreBusy, setRestoreBusy] = useState(false);
 
   // تعديل الحقول
   const [edit, setEdit] = useState<Record<string, string>>({});
@@ -70,6 +72,63 @@ export default function TenantDetailPage() {
   const [payNotes, setPayNotes] = useState('');
   const [payMonths, setPayMonths] = useState(1);
   const [proofFile, setProofFile] = useState<File | null>(null);
+
+  // رقم واتساب دولي: 07xxxxxxxxx ← 9647xxxxxxxxx (أرقام فقط)
+  const waDigits = (raw: string | null | undefined): string => {
+    const d = (raw ?? '').replace(/\D/g, '');
+    if (!d) return '';
+    return d.startsWith('964') ? d : d.startsWith('0') ? `964${d.slice(1)}` : d;
+  };
+
+  async function remindCustomer() {
+    if (!tenant) return;
+    const end = sub ? fmtDate(sub.current_period_end) : '—';
+    const text = `مرحباً ${tenant.name}،\nتذكير من منصة واحة: اشتراك موقعك ينتهي بتاريخ ${end}.\nلتجنّب إيقاف الموقع، يرجى تجديد الاشتراك قبل هذا التاريخ.\nشكراً لثقتك بنا.`;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      /* النسخ اختياري — الرابط يحمل النص كاملاً */
+    }
+    const wa = waDigits(tenant.owner_phone);
+    if (wa) {
+      window.open(`https://wa.me/${wa}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
+      setMsg('نُسخت رسالة التذكير وفُتح واتساب الزبون. أكمل الإرسال من هناك.');
+    } else {
+      setMsg('نُسخت رسالة التذكير. أضف رقم هاتف الزبون لفتح واتساب مباشرة (تبويب تعديل البيانات).');
+    }
+  }
+
+  async function saveRestoreWindow() {
+    if (!tenant || !restoreAt) return;
+    setRestoreBusy(true);
+    setErr(null);
+    setMsg(null);
+    const iso = new Date(restoreAt).toISOString();
+    const { error } = await supabase().from('tenants').update({ maintenance_restore_at: iso }).eq('id', tenant.id);
+    setRestoreBusy(false);
+    if (error) {
+      setErr('تعذّر الحفظ — طبّق هجرة 20270102_maintenance_window أولاً (بـ Supabase SQL Editor).');
+      return;
+    }
+    setTenant((t) => (t ? { ...t, maintenance_restore_at: iso } : t));
+    setMsg(`حُفظت الاستعادة المجدولة: ${fmtDate(iso)}. سترجع الواجهة تلقائياً عند الفحص اليومي بعد هذا الوقت (إن كانت الواجهة موقوفة).`);
+  }
+
+  async function clearRestoreWindow() {
+    if (!tenant) return;
+    setRestoreBusy(true);
+    setErr(null);
+    setMsg(null);
+    const { error } = await supabase().from('tenants').update({ maintenance_restore_at: null }).eq('id', tenant.id);
+    setRestoreBusy(false);
+    if (error) {
+      setErr('تعذّر المسح — قد لا تكون الهجرة مطبقة بعد.');
+      return;
+    }
+    setTenant((t) => (t ? { ...t, maintenance_restore_at: null } : t));
+    setRestoreAt('');
+    setMsg('أُلغيت الاستعادة المجدولة لهذا الزبون.');
+  }
 
   const load = useCallback(async () => {
     const db = supabase();
@@ -383,6 +442,7 @@ export default function TenantDetailPage() {
   const TABS: { id: Tab; label: string; Icon: typeof Server }[] = [
     { id: 'overview', label: 'نظرة عامة', Icon: Globe },
     { id: 'payments', label: 'الدفعات والتجديد', Icon: Banknote },
+    { id: 'statement', label: 'كشف حساب', Icon: FileText },
     { id: 'infra', label: 'البنية والنشر', Icon: Server },
     { id: 'edit', label: 'تعديل البيانات', Icon: PencilLine },
     { id: 'events', label: 'الأحداث', Icon: Activity },
@@ -416,6 +476,9 @@ export default function TenantDetailPage() {
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 15 }}>
           {tenant.owner_phone ? (
             <a className="chip-contact" href={`tel:${tenant.owner_phone}`}><Phone /> <span dir="ltr">{tenant.owner_phone}</span></a>
+          ) : null}
+          {tenant.owner_phone ? (
+            <a className="chip-contact" href={`https://wa.me/${waDigits(tenant.owner_phone)}`} target="_blank" rel="noreferrer"><MessageCircle /> واتساب</a>
           ) : null}
           {tenant.owner_email ? (
             <a className="chip-contact" href={`mailto:${tenant.owner_email}`}><Mail /> <span dir="ltr">{tenant.owner_email}</span></a>
@@ -463,6 +526,12 @@ export default function TenantDetailPage() {
         <div className="row" style={{ marginTop: 18 }}>
           <button className="btn btn-primary" onClick={() => setTab('payments')}>
             <Banknote /> تسجيل دفعة جديدة
+          </button>
+          <button className="btn" onClick={() => void remindCustomer()} title="نسخ رسالة تذكير بالتجديد وفتحها بواتساب الزبون">
+            <MessageCircle /> تذكير واتساب
+          </button>
+          <button className="btn" onClick={() => setTab('statement')}>
+            <FileText /> كشف حساب
           </button>
           <button className={`btn ${deployOff ? 'btn-primary' : 'btn-danger'}`} disabled={busy} onClick={() => setCDeploy(true)}>
             {deployOff ? <><Cloud /> تفعيل الواجهة</> : <><CloudOff /> إيقاف الواجهة</>}
@@ -702,6 +771,61 @@ export default function TenantDetailPage() {
         </>
       )}
 
+      {tab === 'statement' && (
+        <section className="card statement-sheet">
+          <div className="card-head">
+            <div>
+              <h2><FileText /> كشف حساب — {tenant.name}</h2>
+              <p className="sub">منصة واحة · الرابط: <span dir="ltr">{tenant.slug}</span> · أُنشئ بتاريخ {fmtDate(new Date().toISOString())}</p>
+            </div>
+            <button className="btn btn-sm no-print" onClick={() => window.print()}>
+              <Printer size={15} /> طباعة / PDF
+            </button>
+          </div>
+          {sub ? (
+            <Kv rows={[
+              ['فئة الاشتراك الحالية', planLabels[sub.plan] ?? sub.plan],
+              ['حالة الاشتراك', sub.status],
+              ['بداية الفترة الحالية', fmtDate(sub.current_period_start)],
+              ['نهاية الفترة الحالية', fmtDate(sub.current_period_end)],
+            ]} />
+          ) : (
+            <p className="muted small">لا اشتراك مسجل بعد.</p>
+          )}
+          <div className="gold-line" />
+          <h3>سجل الدفعات ({payments.length})</h3>
+          {payments.length === 0 ? (
+            <p className="muted small">لا دفعات مسجلة لهذا الزبون.</p>
+          ) : (
+            <table className="statement-table">
+              <thead>
+                <tr>
+                  <th>التاريخ</th>
+                  <th>الطريقة</th>
+                  <th>ملاحظات</th>
+                  <th className="amount">المبلغ (د.ع)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {payments.map((p) => (
+                  <tr key={p.id}>
+                    <td>{fmtDate(p.paid_at)}</td>
+                    <td>{methodLabels[p.method as keyof typeof methodLabels] ?? p.method}</td>
+                    <td>{p.notes ?? '—'}</td>
+                    <td className="amount">{fmtIQD(Number(p.amount))}</td>
+                  </tr>
+                ))}
+                <tr>
+                  <td colSpan={3}><b>المجموع المدفوع</b></td>
+                  <td className="amount"><b>{fmtIQD(totalPaid)}</b></td>
+                </tr>
+              </tbody>
+            </table>
+          )}
+          <p className="faint small" style={{ marginTop: 14 }}>كشف صادر من لوحة إدارة منصة واحة — للاستفسار تواصل معنا مباشرة.</p>
+        </section>
+      )}
+
       {tab === 'infra' && (
         <>
           <section className="card">
@@ -721,7 +845,7 @@ export default function TenantDetailPage() {
               <div className="flow-box stop-here">
                 <CloudOff />
                 <b>واجهة Cloudflare — هنا يصير الإيقاف ✅</b>
-                <span>زر «إيقاف الواجهة» بالأسفل يبدّل الواجهة بصفحة «الموقع موقوف مؤقتاً»</span>
+                <span>زر «إيقاف الواجهة» بالأسفل يبدّل الواجهة بصفحة «تم الإيقاف لأغراض الصيانة»</span>
               </div>
               <div className="flow-arrow"><ChevronLeft /></div>
               <div className="flow-box safe">
@@ -756,7 +880,7 @@ export default function TenantDetailPage() {
             ]} />
             <div className="gold-line" />
             <ul className="explain-list">
-              <li><Check /> <span><b style={{ color: 'var(--text)' }}>عند الإيقاف:</b> تظهر للزوار صفحة «الموقع موقوف مؤقتاً» بدل موقع الزبون، ويُعطَّل النشر التلقائي من Git حتى لا يرجع الموقع وحده.</span></li>
+              <li><Check /> <span><b style={{ color: 'var(--text)' }}>عند الإيقاف:</b> تظهر للزوار صفحة «تم الإيقاف لأغراض الصيانة» بدل موقع الزبون، ويُعطَّل النشر التلقائي من Git حتى لا يرجع الموقع وحده.</span></li>
               <li><Check /> <span><b style={{ color: 'var(--text)' }}>عند التفعيل:</b> يرجع فوراً آخر نشر ناجح للموقع كما كان.</span></li>
               <li><Check /> <span><b style={{ color: 'var(--text)' }}>البيانات:</b> داتابيس الزبون وملفاته لا تُمس أبداً بهذه العملية.</span></li>
             </ul>
@@ -769,6 +893,33 @@ export default function TenantDetailPage() {
               يعمل حالياً لمشاريع Cloudflare Pages — اسم المشروع تُعبّيه من تبويب «تعديل البيانات».
               بدون اسم مشروع أو بدون توكن كلودفلير بالسيرفر، يرد الزر برسالة واضحة ولا يتغيّر شيء.
             </p>
+            <div className="gold-line" />
+            <h3><CalendarClock size={16} style={{ verticalAlign: -3 }} /> استعادة مجدولة (صيانة مؤقتة)</h3>
+            <p className="small muted" style={{ marginTop: -4 }}>
+              أوقف الواجهة الآن وحدّد وقتاً ترجع فيه تلقائياً — عند الفحص اليومي (03:00 فجراً بتوقيت بغداد) ستُفعَّل الواجهة
+              وتُسجَّل كحدث، ثم يُمسح الوقت المجدول. يحتاج هجرة <span dir="ltr">20270102_maintenance_window</span> مطبقة مرة واحدة على الداتابيس.
+            </p>
+            {tenant.maintenance_restore_at ? (
+              <p className="small" style={{ color: 'var(--warn)', marginTop: 8 }}>
+                مجدول حالياً: الاستعادة بتاريخ {fmtDate(tenant.maintenance_restore_at)}
+              </p>
+            ) : null}
+            <div className="form-grid" style={{ marginTop: 10 }}>
+              <label className="field">
+                <span className="lbl">وقت الاستعادة</span>
+                <input type="datetime-local" value={restoreAt} onChange={(e) => setRestoreAt(e.target.value)} />
+              </label>
+            </div>
+            <div className="row" style={{ marginTop: 10 }}>
+              <button className="btn btn-sm btn-primary" disabled={restoreBusy || !restoreAt} onClick={() => void saveRestoreWindow()}>
+                <CalendarClock size={15} /> حفظ الاستعادة المجدولة
+              </button>
+              {tenant.maintenance_restore_at ? (
+                <button className="btn btn-sm" disabled={restoreBusy} onClick={() => void clearRestoreWindow()}>
+                  إلغاء الجدولة
+                </button>
+              ) : null}
+            </div>
           </section>
 
           <section className="card danger-zone">
@@ -978,7 +1129,7 @@ export default function TenantDetailPage() {
           </>
         ) : (
           <>
-            ستظهر لزوار موقع <b style={{ color: 'var(--text)' }}>{tenant.name}</b> صفحة «الموقع موقوف مؤقتاً» بدل الموقع،
+            ستظهر لزوار موقع <b style={{ color: 'var(--text)' }}>{tenant.name}</b> صفحة «تم الإيقاف لأغراض الصيانة» بدل الموقع،
             وسيُعطَّل النشر التلقائي من Git مؤقتاً.
             <br />
             داتابيس الزبون وبياناته تبقى سليمة بالكامل، والاستعادة فورية عند التفعيل.

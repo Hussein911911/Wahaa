@@ -27,6 +27,7 @@ export interface Tenant {
   deploy_url: string | null;
   deploy_status: 'live' | 'stopped';
   deploy_last_good_id: string | null;
+  maintenance_restore_at?: string | null;
   created_at: string;
   updated_at: string;
   subscriptions?: Subscription | Subscription[] | null;

@@ -6,12 +6,13 @@ import { usePathname, useRouter } from 'next/navigation';
 import type { User } from '@supabase/supabase-js';
 import {
   Activity, Bell, CircleAlert, CloudOff, LayoutDashboard, Lock, LogOut, Mail,
-  OctagonX, ShieldAlert, TriangleAlert, UserPlus, Users, Wallet, X,
+  OctagonX, Search, ShieldAlert, TriangleAlert, UserPlus, Users, Wallet, X,
   type LucideIcon,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { daysLeft, fmtDateTime } from '@/lib/format';
 import { Avatar, Brand, eventMeta } from '@/components/ui';
+import { SearchPalette } from '@/components/SearchPalette';
 
 export const LAST_SEEN_KEY = 'wahaa_hub_last_seen_events_at';
 
@@ -95,6 +96,19 @@ export default function Shell({ children }: { children: ReactNode }) {
   const [trayOpen, setTrayOpen] = useState(false);
   const [notifGroups, setNotifGroups] = useState<NotifGroup[]>([]);
   const [notifLoading, setNotifLoading] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+
+  // Ctrl+K (أو Ctrl+Shift+P) — فتح البحث الشامل من أي صفحة
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'k' || e.key.toLowerCase() === 'p')) {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const fetchNotifications = useCallback(async () => {
     const db = supabase();
@@ -345,6 +359,10 @@ export default function Shell({ children }: { children: ReactNode }) {
         </Link>
         <div className="side-label">التنقل الرئيسي</div>
         <nav className="side-nav">
+          <button type="button" className="palette-btn" onClick={() => setPaletteOpen(true)}>
+            <Search /> البحث الشامل
+            <span className="palette-kbd" dir="ltr">Ctrl K</span>
+          </button>
           {NAV.map(({ label, href, Icon, desc }) => (
             <Link key={href} href={href} className={isNavActive(pathname, href) ? 'active' : undefined} title={desc}>
               <Icon />
@@ -376,7 +394,12 @@ export default function Shell({ children }: { children: ReactNode }) {
           <Link href="/" className="brand-block" style={{ padding: 0 }} aria-label="منصة واحة">
             <Brand size={38} />
           </Link>
-          {bellBtn}
+          <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}>
+            <button className="icon-btn" onClick={() => setPaletteOpen(true)} title="البحث الشامل" aria-label="البحث الشامل">
+              <Search size={18} />
+            </button>
+            {bellBtn}
+          </span>
         </header>
         <main className="page-wrap">{children}</main>
       </div>
@@ -392,6 +415,7 @@ export default function Shell({ children }: { children: ReactNode }) {
           ))}
         </nav>
       </div>
+      {isAdmin && <SearchPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />}
     </div>
   );
 }
