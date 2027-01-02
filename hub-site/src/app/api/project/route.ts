@@ -1,24 +1,47 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { getCloudflareContext } from '@opennextjs/cloudflare';
 
-// التوكن يُقرأ هنا فقط (سيرفر) — لا يصل المتصفح أبداً ولا يُكتب بأي كود.
-// الاسم الرسمي: SUPABASE_ACCESS_TOKEN (توكن حساب مالك منظمات الزبائن).
-// قبول SUPABASE_MANAGEMENT_TOKEN كاسم بديل لنفس القيمة.
-const MANAGEMENT_TOKEN =
-  process.env.SUPABASE_ACCESS_TOKEN || process.env.SUPABASE_MANAGEMENT_TOKEN || '';
+/*
+ * قراءة المتغيرات وقت الطلب حصراً — لا عند تحميل الكود:
+ * على Cloudflare تُسلّم المتغيرات/الأسرار للوركر عبر سياق الطلب،
+ * وقراءتها من process.env عند التحميل قد تلتقط قيمة فارغة وتبقى فارغة بذاكرة العزل.
+ * التوكنات تُقرأ هنا فقط (سيرفر) — لا تصل المتصفح أبداً ولا تُكتب بأي كود.
+ */
+function envValue(name: string): string {
+  const fromProcess = process.env[name] ?? '';
+  if (fromProcess) return fromProcess;
+  try {
+    const ctx = getCloudflareContext();
+    const v = (ctx.env as Record<string, unknown> | undefined)?.[name];
+    return typeof v === 'string' ? v : '';
+  } catch {
+    return '';
+  }
+}
 
-// توكن كلودفلير (سيرفر فقط) لإيقاف/استعادة نشر الواجهة: صلاحية Account · Pages · Edit
-const CF_API_TOKEN = process.env.CLOUDFLARE_API_TOKEN || '';
-const CF_ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID || '';
-const CF_READY = Boolean(CF_API_TOKEN && CF_ACCOUNT_ID);
+// توكن إدارة مشاريع Supabase (الاسم الرسمي SUPABASE_ACCESS_TOKEN، ويُقبل MANAGEMENT كبديل)
+function managementToken(): string {
+  return envValue('SUPABASE_ACCESS_TOKEN') || envValue('SUPABASE_MANAGEMENT_TOKEN');
+}
+
+// توكن كلودفلير لإيقاف/استعادة نشر الواجهة: صلاحية Account · Pages · Edit
+function cfEnvToken(): string {
+  return envValue('CLOUDFLARE_API_TOKEN');
+}
+function cfEnvAccountId(): string {
+  return envValue('CLOUDFLARE_ACCOUNT_ID');
+}
 
 // GET: جاهزية التوكنات فقط (قيم منطقية — لا تُسرَّب القيم نفسها)
 export async function GET() {
+  const cfReady = Boolean(cfEnvToken() && cfEnvAccountId());
+  const mgmtReady = Boolean(managementToken());
   return NextResponse.json({
-    ready: Boolean(MANAGEMENT_TOKEN),
-    hasToken: Boolean(MANAGEMENT_TOKEN),
-    cloudflareReady: CF_READY,
-    hasCloudflareToken: CF_READY,
+    ready: mgmtReady,
+    hasToken: mgmtReady,
+    cloudflareReady: cfReady,
+    hasCloudflareToken: cfReady,
   });
 }
 
@@ -55,7 +78,7 @@ async function requireAdmin(request: Request) {
 async function callManagementApi(action: 'pause' | 'restore', projectRef: string): Promise<Response> {
   return fetch(`https://api.supabase.com/v1/projects/${encodeURIComponent(projectRef)}/${action}`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${MANAGEMENT_TOKEN}` },
+    headers: { Authorization: `Bearer ${managementToken()}` },
   });
 }
 
@@ -106,8 +129,8 @@ interface CfConfig {
 }
 
 async function resolveCfConfig(db: ReturnType<typeof hubClientWithUserToken>): Promise<CfConfig> {
-  let token = CF_API_TOKEN;
-  let accountId = CF_ACCOUNT_ID;
+  let token = cfEnvToken();
+  let accountId = cfEnvAccountId();
   let tokenSource: CfConfig['tokenSource'] = token ? 'env' : null;
   let accountSource: CfConfig['accountSource'] = accountId ? 'env' : null;
   if (!token || !accountId) {
@@ -344,7 +367,7 @@ export async function POST(request: Request) {
   const db = gate.db!;
 
   if (body.action === 'pause_blocked') {
-    if (!MANAGEMENT_TOKEN) {
+    if (!managementToken()) {
       return NextResponse.json(
         { ok: false, error: 'تعذّر الإيقاف: توكن إدارة المشاريع غير مضبوط على السيرفر (SUPABASE_ACCESS_TOKEN). لم يُغيَّر شيء.' },
         { status: 503 },
@@ -487,7 +510,7 @@ export async function POST(request: Request) {
   if (!tenantRow.project_ref) {
     return NextResponse.json({ ok: false, error: 'لا project_ref مسجل لهذا الزبون.' }, { status: 400 });
   }
-  if (!MANAGEMENT_TOKEN) {
+  if (!managementToken()) {
     return NextResponse.json(
       { ok: false, error: 'تعذّر الإيقاف: توكن إدارة المشاريع غير مضبوط على السيرفر (SUPABASE_ACCESS_TOKEN). لم يُغيَّر شيء.' },
       { status: 503 },
