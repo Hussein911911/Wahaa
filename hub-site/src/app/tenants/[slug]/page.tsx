@@ -4,20 +4,20 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import {
-  Activity, Banknote, Check, ChevronRight, CircleAlert, Cloud, CloudOff,
+  Activity, Banknote, Check, ChevronLeft, ChevronRight, CircleAlert, Cloud, CloudOff,
   Database, Eye, ExternalLink, Globe, Lock, Mail, Pause, PencilLine, Phone,
   Play, Server, Unlock,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { callProjectApi, openProof, setTenantBlocked } from '@/lib/actions';
-import { addMonths, daysLeft, fmtDate, fmtIQD } from '@/lib/format';
+import { addMonths, daysLeft, fmtCompactIQD, fmtDate, fmtIQD, revenueByMonth } from '@/lib/format';
 import {
   methodLabels, planLabels, siteTypeLabels,
   type CentralEvent, type PaymentTx, type Subscription, type Tenant,
 } from '@/lib/types';
 import {
-  Avatar, ConfirmModal, DeployBadge, EmptyState, PeriodProgress, ProjectBadge,
-  StageBadge, TimelineItem,
+  AnimatedNumber, Avatar, BarChart, ConfirmModal, DeployBadge, EmptyState, HBarChart, InfoNote,
+  PeriodProgress, ProjectBadge, StageBadge, TimelineItem,
 } from '@/components/ui';
 
 type Tab = 'overview' | 'payments' | 'infra' | 'edit' | 'events';
@@ -347,6 +347,12 @@ export default function TenantDetailPage() {
   const projOff = tenant.project_status === 'paused';
   const isBlocked = tenant.stage === 'blocked';
   const totalPaid = payments.reduce((s, p) => s + Number(p.amount), 0);
+  const tenantMonthly = revenueByMonth(payments, 6);
+  const tenantMethodBars = (Object.entries(methodLabels) as [string, string][]).map(([k, l]) => ({
+    label: l,
+    value: payments.filter((p) => p.method === k).reduce((s, p) => s + Number(p.amount), 0),
+    hint: `${payments.filter((p) => p.method === k).length} دفعة`,
+  }));
 
   const field = (label: string, key: string, hint?: string | null, extra?: Record<string, unknown>) => (
     <label className="field" key={key}>
@@ -411,6 +417,31 @@ export default function TenantDetailPage() {
           <p className="muted small" style={{ margin: 0 }}>لا اشتراك مسجل لهذا الزبون بعد.</p>
         )}
 
+        <div className="mini-stats">
+          <div className="mini-stat">
+            <div className="ms-num" style={{ color: 'var(--green)' }}>
+              <AnimatedNumber value={totalPaid} format={(n) => fmtIQD(Math.round(n))} />
+            </div>
+            <div className="ms-lbl">مجموع ما دفعه هذا الزبون (د.ع)</div>
+          </div>
+          <div className="mini-stat">
+            <div className="ms-num">
+              <AnimatedNumber value={payments.length} />
+            </div>
+            <div className="ms-lbl">عدد الدفعات المسجلة له</div>
+          </div>
+          <div className="mini-stat">
+            <div className="ms-num">
+              {left === null ? '—' : left < 0 ? `منتهٍ منذ ${Math.abs(left)} يوم` : left === 0 ? 'ينتهي اليوم' : left === 1 ? 'يوم واحد' : left === 2 ? 'يومان' : `${left} يوم`}
+            </div>
+            <div className="ms-lbl">الأيام الباقية على اشتراكه</div>
+          </div>
+          <div className="mini-stat">
+            <div className="ms-num gold">{sub ? planLabels[sub.plan] : '—'}</div>
+            <div className="ms-lbl">فئة اشتراكه الحالية</div>
+          </div>
+        </div>
+
         <div className="row" style={{ marginTop: 18 }}>
           <button className="btn btn-primary" onClick={() => setTab('payments')}>
             <Banknote /> تسجيل دفعة جديدة
@@ -422,6 +453,10 @@ export default function TenantDetailPage() {
             {isBlocked ? <><Unlock /> تفعيل الزبون</> : <><Lock /> سدّ الزبون</>}
           </button>
         </div>
+        <p className="small faint" style={{ marginTop: 8, marginBottom: 0 }}>
+          الفرق بين الزرّين: «إيقاف الواجهة» يطفّي الموقع عن الزوار فعلياً من كلودفلير،
+          أما «سدّ الزبون» فهو تعليم إداري بالهب فقط (يغيّر مرحلة اشتراكه) ولا يطفّي الموقع وحده.
+        </p>
         {left !== null && left <= 7 && !isBlocked ? (
           <p className="small" style={{ color: 'var(--warn)', marginTop: 10, marginBottom: 0 }}>
             تنبيه: اشتراك هذا الزبون ينتهي قريباً ({left === 0 ? 'اليوم' : left < 0 ? `منذ ${Math.abs(left)} يوم` : `بعد ${left} يوم`}) — سجّل دفعة لتجديده قبل الانتهاء.
@@ -540,6 +575,7 @@ export default function TenantDetailPage() {
                 <label className="field">
                   <span className="lbl">المبلغ بالدينار *</span>
                   <input type="number" min="0" step="0.01" required value={payAmount} onChange={(e) => setPayAmount(e.target.value)} placeholder="50000" />
+                  <span className="hint">المبلغ الفعلي اللي استلمته من الزبون بالدينار العراقي.</span>
                 </label>
                 <label className="field">
                   <span className="lbl">طريقة الدفع</span>
@@ -548,10 +584,12 @@ export default function TenantDetailPage() {
                       <option key={v} value={v}>{l}</option>
                     ))}
                   </select>
+                  <span className="hint">الطريقة اللي وصلتك بيها الفلوس فعلياً.</span>
                 </label>
                 <label className="field">
                   <span className="lbl">تاريخ الدفع</span>
                   <input type="date" dir="ltr" value={payDate} onChange={(e) => setPayDate(e.target.value)} />
+                  <span className="hint">تاريخ استلام الدفعة من الزبون.</span>
                 </label>
                 <label className="field">
                   <span className="lbl">مدة التجديد</span>
@@ -560,6 +598,7 @@ export default function TenantDetailPage() {
                       <option key={m} value={m}>{m} {m === 1 ? 'شهر' : 'أشهر'}</option>
                     ))}
                   </select>
+                  <span className="hint">تُضاف لنهاية الفترة الحالية (أو من اليوم إن انتهت) — تسجيل الدفعة يجدّد الاشتراك تلقائياً.</span>
                 </label>
                 <label className="field">
                   <span className="lbl">إيصال الدفع (اختياري)</span>
@@ -578,6 +617,37 @@ export default function TenantDetailPage() {
               </div>
             </form>
           </section>
+
+          <div className="charts-grid">
+            <section className="card rise">
+              <div className="card-head">
+                <div>
+                  <h2><Banknote style={{ color: 'var(--gold)' }} /> دفعات {tenant.name} — آخر ٦ أشهر</h2>
+                  <p className="sub">كل عمود = مجموع ما دفعه هذا الزبون بهذاك الشهر.</p>
+                </div>
+              </div>
+              <BarChart
+                data={tenantMonthly.map((m) => ({
+                  label: m.label,
+                  value: m.value,
+                  title: `${m.title}: ${fmtIQD(m.value)} (${m.count} دفعة)`,
+                }))}
+                formatValue={(v) => fmtCompactIQD(v)}
+                emptyText="لا دفعات لهذا الزبون بآخر ٦ أشهر بعد."
+              />
+            </section>
+
+            <section className="card rise" style={{ animationDelay: '90ms' }}>
+              <div className="card-head">
+                <div>
+                  <h2>دفعاته حسب طريقة الدفع</h2>
+                  <p className="sub">شنو أكثر طريقة دفع بيها هذا الزبون؟</p>
+                </div>
+              </div>
+              <HBarChart data={tenantMethodBars} formatValue={(v) => fmtIQD(v)} />
+              <p className="chart-foot">المجموع الكلي لدفعاته يُحسب تلقائياً من المعاملات أدناه.</p>
+            </section>
+          </div>
 
           <section className="card">
             <div className="card-head">
@@ -616,6 +686,40 @@ export default function TenantDetailPage() {
 
       {tab === 'infra' && (
         <>
+          <section className="card">
+            <div className="card-head">
+              <div>
+                <h2><Server /> شلون تتدفق الأمور؟ (صورة وحدة توضح كلشي)</h2>
+                <p className="sub">بهذا التبويب تتحكم بكل طبقة من طبقات موقع الزبون — شوف مكان كل زر قبل ما تدوسه.</p>
+              </div>
+            </div>
+            <div className="flow-row">
+              <div className="flow-box">
+                <Globe style={{ color: 'var(--sky)' }} />
+                <b>الزائر يفتح رابط الموقع</b>
+                <span>هذا اللي يشوفه الناس — الواجهة المنشورة على كلودفلير</span>
+              </div>
+              <div className="flow-arrow"><ChevronLeft /></div>
+              <div className="flow-box stop-here">
+                <CloudOff />
+                <b>واجهة Cloudflare — هنا يصير الإيقاف ✅</b>
+                <span>زر «إيقاف الواجهة» بالأسفل يبدّل الواجهة بصفحة «الموقع موقوف مؤقتاً»</span>
+              </div>
+              <div className="flow-arrow"><ChevronLeft /></div>
+              <div className="flow-box safe">
+                <Database />
+                <b>داتابيس Supabase — تبقى سليمة</b>
+                <span>بيانات الزبون وملفاته ما تُمس أبداً بالإيقاف من كلودفلير</span>
+              </div>
+            </div>
+            <InfoNote tone="green" title="ليش نخلي الداتابيس شغالة والإيقاف من كلودفلير؟">
+              لأن الإيقاف سببه عدم دفع الاشتراك — مو عقاب ندمّر بيه شغل الزبون.
+              الزائر يشوف صفحة التوقف من كلودفلير، وبيانات الزبون محفوظة وكاملة،
+              ومن يدفع نفعّل الواجهة ويرجع الموقع بنفس اللحظة. أما إيقاف الداتابيس الفيزيائي
+              (زر «إيقاف الداتابيس» بالأسفل) فهو خيار ثانوي أشدّ، للمشاريع المعزولة فقط.
+            </InfoNote>
+          </section>
+
           <section className="card">
             <div className="card-head">
               <div>
@@ -694,8 +798,9 @@ export default function TenantDetailPage() {
           </div>
 
           <h3 style={{ color: 'var(--gold)' }}>الهوية والتواصل</h3>
+          <p className="small faint" style={{ marginTop: -4, marginBottom: 12 }}>البيانات الأساسية اللي تعرّف بيها الزبون وتتواصل وياه.</p>
           <div className="form-grid">
-            {field('اسم الزبون', 'name')}
+            {field('اسم الزبون', 'name', 'الاسم التجاري اللي يظهر بكل صفحات ملفه بالهب.')}
             {field('الرابط (Slug)', 'slug', 'يُستعمل برابط صفحة الزبون — أحرف إنجليزية صغيرة وشرطات. تغييره ينقل الصفحة.', { dir: 'ltr' })}
             <label className="field">
               <span className="lbl">نوع الموقع</span>
@@ -705,13 +810,15 @@ export default function TenantDetailPage() {
                 <option value="website">موقع</option>
                 <option value="other">أخرى</option>
               </select>
+              <span className="hint">يساعد على تصنيف الزبائن بالجارتات بلوحة القيادة.</span>
             </label>
-            {field('الدومين', 'domain', null, { dir: 'ltr' })}
-            {field('إيميل المالك', 'owner_email', null, { dir: 'ltr', type: 'email' })}
-            {field('هاتف الزبون', 'owner_phone', null, { dir: 'ltr' })}
+            {field('الدومين', 'domain', 'اختياري — رابط موقع الزبون (بدون https). اتركه فارغاً إن لم يوجد دومين بعد.', { dir: 'ltr' })}
+            {field('إيميل المالك', 'owner_email', 'إيميل مالك الموقع — يُربط بحسابه كمالك لهذا الزبون.', { dir: 'ltr', type: 'email' })}
+            {field('هاتف الزبون', 'owner_phone', 'رقم التواصل مع الزبون (تذكير بالدفع، ملاحظات، إلخ).', { dir: 'ltr' })}
           </div>
 
           <h3 style={{ color: 'var(--gold)', marginTop: 22 }}>الاشتراك</h3>
+          <p className="small faint" style={{ marginTop: -4, marginBottom: 12 }}>فئة اشتراكه وتاريخ انتهائه — منها تُحسب الأيام الباقية ومرحلة الفوترة (نشط / تحذير / مسدود).</p>
           <div className="form-grid">
             <label className="field">
               <span className="lbl">فئة الاشتراك</span>
@@ -720,6 +827,7 @@ export default function TenantDetailPage() {
                 <option value="standard">معيارية</option>
                 <option value="premium">مميزة</option>
               </select>
+              <span className="hint">تظهر بقائمة الزبائن وجارت الفئات بلوحة القيادة.</span>
             </label>
             <label className="field">
               <span className="lbl">حالة الاشتراك</span>
@@ -733,10 +841,12 @@ export default function TenantDetailPage() {
             <label className="field">
               <span className="lbl">نهاية الفترة الحالية</span>
               <input type="date" dir="ltr" value={editPeriodEnd} onChange={(e) => setEditPeriodEnd(e.target.value)} />
+              <span className="hint">إلى هذا التاريخ اشتراكه ساري. تسجيل دفعة جديدة يمدّده تلقائياً.</span>
             </label>
           </div>
 
           <h3 style={{ color: 'var(--gold)', marginTop: 22 }}>البنية — مشروع Supabase (للتوثيق)</h3>
+          <p className="small faint" style={{ marginTop: -4, marginBottom: 12 }}>حقول اختيارية توثيقية — انسخها من لوحة مشروع الزبون حتى تبقى كل معلومات بنيته مرتبة بملفه. الأساسي منها Project Ref (يحتاجه زر إيقاف الداتابيس).</p>
           <div className="form-grid">
             <label className="field">
               <span className="lbl">نوع العزل</span>
@@ -746,16 +856,17 @@ export default function TenantDetailPage() {
               </select>
               <span className="hint">الإيقاف الفيزيائي للداتابيس يعمل للمعزول فقط.</span>
             </label>
-            {field('Project Ref', 'project_ref', null, { dir: 'ltr' })}
-            {field('Project URL', 'project_url', null, { dir: 'ltr' })}
-            {field('Storage Bucket', 'storage_bucket', null, { dir: 'ltr' })}
-            {field('مستودع الكود (Repo)', 'repo_url', null, { dir: 'ltr' })}
-            {field('المزوّد', 'provider', null, { dir: 'ltr' })}
-            {field('API Endpoint', 'api_endpoint', null, { dir: 'ltr' })}
-            {field('CDN', 'cdn_url', null, { dir: 'ltr' })}
+            {field('Project Ref', 'project_ref', 'معرف مشروع الزبون من لوحة Supabase مالته (20 حرفاً).', { dir: 'ltr' })}
+            {field('Project URL', 'project_url', 'رابط مشروع الزبون على supabase.co.', { dir: 'ltr' })}
+            {field('Storage Bucket', 'storage_bucket', 'اسم باكت ملفات الزبون إن وجد.', { dir: 'ltr' })}
+            {field('مستودع الكود (Repo)', 'repo_url', 'رابط كود موقع الزبون على GitHub.', { dir: 'ltr' })}
+            {field('المزوّد', 'provider', 'غالباً supabase.', { dir: 'ltr' })}
+            {field('API Endpoint', 'api_endpoint', 'نقطة نهاية API الخاصة بمشروع الزبون.', { dir: 'ltr' })}
+            {field('CDN', 'cdn_url', 'رابط شبكة التوصيل الخاصة بموقع الزبون إن وجدت.', { dir: 'ltr' })}
           </div>
 
           <h3 style={{ color: 'var(--gold)', marginTop: 22 }}>النشر على Cloudflare (لزر إيقاف الواجهة)</h3>
+          <p className="small faint" style={{ marginTop: -4, marginBottom: 12 }}>هذني الحقلين الأهم لزر «إيقاف الواجهة»: انسخهما بالضبط من لوحة Cloudflare مال موقع الزبون.</p>
           <div className="form-grid">
             <label className="field">
               <span className="lbl">نوع نشر Cloudflare</span>
@@ -766,7 +877,7 @@ export default function TenantDetailPage() {
               <span className="hint">مواقع الزبائن (مطاعم/متاجر/صيدليات) تُنشر على Pages عادة.</span>
             </label>
             {field('اسم مشروع Cloudflare', 'deploy_project', 'الاسم بالضبط كما هو بلوحة Cloudflare — هذا ما يبحث عنه زر الإيقاف.', { dir: 'ltr' })}
-            {field('رابط الموقع المنشور', 'deploy_url', null, { dir: 'ltr' })}
+            {field('رابط الموقع المنشور', 'deploy_url', 'الرابط الحي اللي يفتحه الزوار (pages.dev أو دومين الزبون).', { dir: 'ltr' })}
           </div>
 
           <h3 style={{ color: 'var(--gold)', marginTop: 22 }}>ملاحظات إدارية</h3>

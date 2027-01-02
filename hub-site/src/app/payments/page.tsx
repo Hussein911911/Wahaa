@@ -2,12 +2,19 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Banknote, CircleAlert, Eye, Receipt, Search, Wallet } from 'lucide-react';
+import { Banknote, CircleAlert, Eye, Receipt, RefreshCw, Search, Wallet } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { openProof } from '@/lib/actions';
-import { fmtDate, fmtIQD, monthStartISO } from '@/lib/format';
+import { fmtCompactIQD, fmtDate, fmtDateTime, fmtIQD, revenueByMonth } from '@/lib/format';
 import { methodLabels, type PaymentTx } from '@/lib/types';
-import { Avatar, EmptyState, PageHead } from '@/components/ui';
+import { Avatar, BarChart, DonutChart, EmptyState, InfoNote, KpiCard, PageHead } from '@/components/ui';
+
+const METHOD_COLORS: Record<string, string> = {
+  cash: '#34d399',
+  bank_transfer: '#60a5fa',
+  card: '#d9b26a',
+  other: '#a78bfa',
+};
 
 export default function PaymentsPage() {
   const [payments, setPayments] = useState<PaymentTx[]>([]);
@@ -15,19 +22,24 @@ export default function PaymentsPage() {
   const [method, setMethod] = useState('all');
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     const { data, error } = await supabase()
       .from('payment_transactions')
       .select('*, tenants(name, slug)')
       .order('paid_at', { ascending: false });
     if (error) setErr(error.message);
     setPayments((data ?? []) as unknown as PaymentTx[]);
+    setLastUpdated(new Date());
     setLoading(false);
   }, []);
 
   useEffect(() => {
     void load();
+    const t = setInterval(() => void load(true), 60_000);
+    return () => clearInterval(t);
   }, [load]);
 
   const filtered = useMemo(() => {
@@ -46,46 +58,86 @@ export default function PaymentsPage() {
     return c;
   }, [payments]);
 
-  const monthTotal = useMemo(
-    () => payments.filter((p) => p.paid_at >= monthStartISO()).reduce((s, p) => s + Number(p.amount), 0),
-    [payments],
-  );
+  const monthly = useMemo(() => revenueByMonth(payments, 6), [payments]);
+  const monthTotal = monthly[monthly.length - 1]?.value ?? 0;
   const allTotal = useMemo(() => payments.reduce((s, p) => s + Number(p.amount), 0), [payments]);
+  const total6 = monthly.reduce((s, m) => s + m.value, 0);
+
+  const methodDonut = useMemo(
+    () =>
+      (Object.entries(methodLabels) as [string, string][]).map(([k, l]) => ({
+        label: l,
+        value: payments.filter((p) => p.method === k).reduce((s, p) => s + Number(p.amount), 0),
+        color: METHOD_COLORS[k] ?? '#a3b8a9',
+        hint: `${methodCounts[k] ?? 0} دفعة`,
+      })),
+    [payments, methodCounts],
+  );
 
   return (
     <>
       <PageHead
         title="الدفعات"
-        desc="كل معاملات الزبائن المسجلة يدوياً — الإيصالات تُفتح برابط آمن مؤقت للإدارة فقط."
-      />
+        desc="كل معاملات الزبائن المسجلة يدوياً — الإيصالات تُفتح برابط آمن مؤقت للإدارة فقط. الدفعة تسجّلها من ملف الزبون (تبويب «الدفعات والتجديد») وهي تجدد اشتراكه تلقائياً."
+      >
+        <button className="btn" disabled={loading} onClick={() => void load(true)} title="جلب آخر الدفعات الآن">
+          <RefreshCw size={16} className={loading ? 'rotating' : undefined} /> تحديث
+        </button>
+      </PageHead>
+
+      <p className="small faint" style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: -8, marginBottom: 14 }}>
+        <span className="live-dot" /> بيانات حية — تتحدث تلقائياً كل دقيقة
+        {lastUpdated ? <>· آخر تحديث {fmtDateTime(lastUpdated.toISOString())}</> : null}
+      </p>
+
       {err ? <p className="notice error"><CircleAlert /><span>{err}</span></p> : null}
 
       <div className="kpis">
-        <div className="kpi-card">
-          <span className="kpi-ic gold"><Banknote /></span>
-          <div>
-            <div className="kpi-num" style={{ fontSize: 20 }}>{fmtIQD(monthTotal)}</div>
-            <div className="kpi-label">دفعات هذا الشهر</div>
-            <div className="kpi-sub">دينار عراقي</div>
-          </div>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-ic green"><Wallet /></span>
-          <div>
-            <div className="kpi-num" style={{ fontSize: 20 }}>{fmtIQD(allTotal)}</div>
-            <div className="kpi-label">الإجمالي الكلي</div>
-            <div className="kpi-sub">منذ بداية المنصة</div>
-          </div>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-ic sky"><Receipt /></span>
-          <div>
-            <div className="kpi-num">{payments.length}</div>
-            <div className="kpi-label">عدد المعاملات</div>
-            <div className="kpi-sub">{filtered.length} معروضة بالفلتر الحالي</div>
-          </div>
-        </div>
+        <KpiCard icon={Banknote} tone="gold" value={monthTotal} format={(n) => fmtIQD(Math.round(n))} label="دفعات هذا الشهر" sub="دينار عراقي" />
+        <KpiCard icon={Wallet} tone="green" value={allTotal} format={(n) => fmtIQD(Math.round(n))} label="الإجمالي الكلي" sub="منذ بداية المنصة" />
+        <KpiCard icon={Receipt} tone="sky" value={payments.length} label="عدد المعاملات" sub={`${filtered.length} معروضة بالفلتر الحالي`} />
       </div>
+
+      <div className="charts-grid">
+        <section className="card rise">
+          <div className="card-head">
+            <div>
+              <h2><Banknote style={{ color: 'var(--gold)' }} /> الدفعات — آخر ٦ أشهر</h2>
+              <p className="sub">كل عمود = مجموع مبالغ دفعات هذاك الشهر. العمود الأخير = الشهر الحالي.</p>
+            </div>
+          </div>
+          <BarChart
+            data={monthly.map((m) => ({
+              label: m.label,
+              value: m.value,
+              title: `${m.title}: ${fmtIQD(m.value)} (${m.count} دفعة)`,
+            }))}
+            formatValue={(v) => fmtCompactIQD(v)}
+            emptyText="لا دفعات مسجلة بعد — ستظهر هنا أعمدة الأشهر فور تسجيل أول دفعة."
+          />
+          <p className="chart-foot">مجموع آخر ٦ أشهر: <b style={{ color: 'var(--green)' }}>{fmtIQD(total6)}</b></p>
+        </section>
+
+        <section className="card rise" style={{ animationDelay: '90ms' }}>
+          <div className="card-head">
+            <div>
+              <h2><Wallet /> الدفعات حسب طريقة الدفع</h2>
+              <p className="sub">شنو أكثر طريقة يستخدموها زبائنك؟ نقداً، تحويل، بطاقة…</p>
+            </div>
+          </div>
+          <DonutChart
+            data={methodDonut}
+            centerTop={fmtCompactIQD(allTotal)}
+            centerBottom="مجموع المبالغ (د.ع)"
+          />
+          <p className="chart-foot">الأرقام بالمبالغ بالدينار، وعدد الدفعات مكتوب تحت اسم كل طريقة.</p>
+        </section>
+      </div>
+
+      <InfoNote tone="info" title="شلون تقرأ هاي الصفحة؟">
+        الأرقام بالأعلى ملخّص سريع، والجارتات توضح الاتجاه: شگدّ دخلت فلوس كل شهر وبأي طريقة.
+        أما القائمة أدناه فهي كل دفعة على حدة — ابحث باسم الزبون أو فلتر بطريقة الدفع للوصول لأي دفعة بسرعة.
+      </InfoNote>
 
       <div className="filters-bar">
         <div className="search-box">
@@ -111,6 +163,12 @@ export default function PaymentsPage() {
       </div>
 
       <section className="card">
+        <div className="card-head">
+          <div>
+            <h2>قائمة الدفعات</h2>
+            <p className="sub">من الأحدث للأقدم — اضغط «الإيصال» لعرض صورة الإثبات إن وجدت.</p>
+          </div>
+        </div>
         {loading ? (
           <p className="muted">جارٍ تحميل الدفعات…</p>
         ) : filtered.length === 0 ? (

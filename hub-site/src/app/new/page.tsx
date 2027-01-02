@@ -4,10 +4,10 @@ import { useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   ArrowLeft, ArrowRight, Check, CircleAlert, ClipboardCheck, CreditCard,
-  Server, User, UserPlus,
+  Server, TriangleAlert, User, UserPlus,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { addMonths, slugify } from '@/lib/format';
+import { addMonths, fmtDate, slugify } from '@/lib/format';
 import { PageHead } from '@/components/ui';
 
 const STEPS = [
@@ -15,6 +15,13 @@ const STEPS = [
   { label: 'الاشتراك', Icon: CreditCard },
   { label: 'البنية والنشر', Icon: Server },
   { label: 'المراجعة', Icon: ClipboardCheck },
+];
+
+const STEP_DESC = [
+  'نسجّل بهالخطوة منو الزبون وشلون تتواصل وياه — هاي البيانات الأساسية.',
+  'نحدد فئة اشتراكه ومدته الأولى ونوع عزل مشروع قاعدة بياناته.',
+  'معلومات بنية الموقع اختيارية وتكدر تكملها لاحقاً — أهم شي اسم مشروع Cloudflare حتى يشتغل زر «إيقاف الواجهة».',
+  'راجع كلشي قبل الإنشاء — الناقص والمهم يبين بقائمة التحقق أدناه.',
 ];
 
 function F({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
@@ -168,6 +175,35 @@ export default function NewTenantPage() {
     </dl>
   );
   const dash = (v: string) => (v.trim() !== '' ? v : <span className="faint">—</span>);
+  const periodEndPreview = fmtDate(addMonths(new Date(), months).toISOString());
+  const readiness: { ok: boolean; text: string }[] = [
+    {
+      ok: name.trim() !== '' && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug.trim()) && ownerEmail.trim() !== '' && ownerPhone.trim() !== '',
+      text: 'الهوية والتواصل مكتملة (الاسم، الرابط، الإيميل، الهاتف) — وهي الحقول المطلوبة الوحيدة.',
+    },
+    {
+      ok: true,
+      text: `الاشتراك الأول: فئة ${plan} لمدة ${months} ${months === 1 ? 'شهر' : 'أشهر'} — ينتهي بتاريخ ${periodEndPreview}.`,
+    },
+    {
+      ok: deployProject.trim() !== '',
+      text: deployProject.trim() !== ''
+        ? `اسم مشروع Cloudflare مضبوط (${deployProject.trim()}) — زر «إيقاف الواجهة» رح يشتغل لهذا الزبون.`
+        : 'تنبيه: بدون اسم مشروع Cloudflare، زر «إيقاف الواجهة» ما رح يشتغل — تكدر تضيفه لاحقاً من «تعديل البيانات» بملف الزبون.',
+    },
+    {
+      ok: deployUrl.trim() !== '',
+      text: deployUrl.trim() !== ''
+        ? 'رابط الموقع المنشور مضبوط — يبين بملف الزبون كزر «فتح الموقع».'
+        : 'رابط الموقع المنشور فارغ (اختياري) — أضفه لاحقاً من تعديل البيانات.',
+    },
+    {
+      ok: projectRef.trim() !== '',
+      text: projectRef.trim() !== ''
+        ? 'معرف مشروع Supabase مضبوط — يحتاجه زر إيقاف الداتابيس لاحقاً.'
+        : 'معرف مشروع Supabase فارغ (اختياري للتوثيق) — يُحتاج فقط لزر إيقاف الداتابيس الفيزيائي.',
+    },
+  ];
 
   return (
     <>
@@ -190,18 +226,22 @@ export default function NewTenantPage() {
         ))}
       </div>
 
+      <p className="small faint" style={{ marginTop: -6, marginBottom: 16 }}>
+        الخطوة {step + 1} من ٤ — <b style={{ color: 'var(--text)' }}>{STEPS[step].label}</b>: {STEP_DESC[step]}
+      </p>
+
       <section className="card">
         {step === 0 && (
           <>
             <h2>١) هوية الزبون وتواصله</h2>
             <div className="form-grid">
-              <F label="اسم الزبون *">
+              <F label="اسم الزبون *" hint="الاسم التجاري كما يعرفه الناس — يظهر بكل صفحة بالهب.">
                 <input value={name} onChange={(e) => onName(e.target.value)} placeholder="مثال: مطعم واحة" />
               </F>
               <F label="الرابط (Slug) *" hint="يظهر برابط صفحة الزبون بالهب. يُولّد تلقائياً من الاسم — عدّله إن أردت.">
                 <input dir="ltr" value={slug} onChange={(e) => { setSlug(e.target.value); setSlugTouched(true); }} placeholder="waha" />
               </F>
-              <F label="نوع الموقع">
+              <F label="نوع الموقع" hint="يساعد على تصنيف الزبائن بالجارتات بلوحة القيادة.">
                 <select value={siteType} onChange={(e) => setSiteType(e.target.value)}>
                   <option value="restaurant">مطعم / كافيه</option>
                   <option value="store">متجر</option>
@@ -212,15 +252,16 @@ export default function NewTenantPage() {
               <F label="الدومين" hint="اختياري — اتركه فارغاً إن لم يوجد دومين بعد (سنتكفي برابط pages.dev).">
                 <input dir="ltr" value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="waha.example.com" />
               </F>
-              <F label="إيميل المالك *">
+              <F label="إيميل المالك *" hint="يُنشأ لهذا الإيميل سجل «مالك» بملف الزبون تلقائياً عند الإنشاء.">
                 <input dir="ltr" type="email" value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)} placeholder="owner@example.com" />
               </F>
-              <F label="هاتف الزبون *">
+              <F label="هاتف الزبون *" hint="للتواصل معه بخصوص الاشتراك وتذكير الدفع.">
                 <input dir="ltr" value={ownerPhone} onChange={(e) => setOwnerPhone(e.target.value)} placeholder="+964 770 000 0000" />
               </F>
               <label className="field" style={{ gridColumn: '1 / -1' }}>
                 <span className="lbl">ملاحظات إدارية</span>
                 <textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="ملاحظات داخلية لا تظهر للزبون أبداً…" />
+                <span className="hint">أي ملاحظة داخلية تحتاج تتذكرها عن هذا الزبون — ما تظهر له أبداً.</span>
               </label>
             </div>
           </>
@@ -237,7 +278,7 @@ export default function NewTenantPage() {
                   <option value="premium">مميزة</option>
                 </select>
               </F>
-              <F label="مدة الاشتراك الأولى">
+              <F label="مدة الاشتراك الأولى" hint="تُحسب من تاريخ اليوم. دورة الفوترة تنبّهك قبل الانتهاء بأسبوع وبثلاثة أيام.">
                 <select value={months} onChange={(e) => setMonths(Number(e.target.value))}>
                   {[1, 3, 6, 12].map((m) => (
                     <option key={m} value={m}>{m} {m === 1 ? 'شهر' : 'أشهر'}</option>
@@ -267,22 +308,22 @@ export default function NewTenantPage() {
               <F label="Project Ref" hint="معرف مشروع سوبربيس مال الزبون (20 حرفاً).">
                 <input dir="ltr" value={projectRef} onChange={(e) => setProjectRef(e.target.value)} placeholder="abcdefghijklmnopqrst" />
               </F>
-              <F label="Project URL">
+              <F label="Project URL" hint="رابط مشروع الزبون على supabase.co.">
                 <input dir="ltr" value={projectUrl} onChange={(e) => setProjectUrl(e.target.value)} placeholder="https://….supabase.co" />
               </F>
-              <F label="Storage Bucket">
+              <F label="Storage Bucket" hint="اسم باكت ملفات الزبون إن وجد.">
                 <input dir="ltr" value={storageBucket} onChange={(e) => setStorageBucket(e.target.value)} placeholder="tenant-slug" />
               </F>
-              <F label="مستودع الكود (Repo)">
+              <F label="مستودع الكود (Repo)" hint="رابط كود موقع الزبون على GitHub.">
                 <input dir="ltr" value={repoUrl} onChange={(e) => setRepoUrl(e.target.value)} placeholder="org/repo أو رابط كامل" />
               </F>
-              <F label="المزوّد">
+              <F label="المزوّد" hint="غالباً supabase.">
                 <input dir="ltr" value={provider} onChange={(e) => setProvider(e.target.value)} placeholder="supabase" />
               </F>
-              <F label="API Endpoint">
+              <F label="API Endpoint" hint="نقطة نهاية API الخاصة بمشروع الزبون.">
                 <input dir="ltr" value={apiEndpoint} onChange={(e) => setApiEndpoint(e.target.value)} placeholder="https://…/rest/v1" />
               </F>
-              <F label="CDN">
+              <F label="CDN" hint="رابط شبكة توصيل موقع الزبون إن وجدت.">
                 <input dir="ltr" value={cdnUrl} onChange={(e) => setCdnUrl(e.target.value)} placeholder="https://cdn.example.com" />
               </F>
             </div>
@@ -298,7 +339,7 @@ export default function NewTenantPage() {
               <F label="اسم مشروع Cloudflare" hint="الاسم بالضبط كما هو بلوحة Cloudflare (مثلاً: waha-site). هذا ما يبحث عنه زر الإيقاف.">
                 <input dir="ltr" value={deployProject} onChange={(e) => setDeployProject(e.target.value)} placeholder="tenant-site" />
               </F>
-              <F label="رابط الموقع المنشور">
+              <F label="رابط الموقع المنشور" hint="الرابط الحي اللي يفتحه زوار الموقع (pages.dev أو دومين الزبون).">
                 <input dir="ltr" value={deployUrl} onChange={(e) => setDeployUrl(e.target.value)} placeholder="https://tenant.pages.dev" />
               </F>
             </div>
@@ -308,7 +349,20 @@ export default function NewTenantPage() {
         {step === 3 && (
           <>
             <h2>٤) مراجعة قبل الإنشاء</h2>
-            <p className="muted small">راجع كل شيء — تكدر ترجع لأي خطوة بالزر «السابق».</p>
+            <p className="muted small" style={{ marginBottom: 14 }}>راجع كل شيء — تكدر ترجع لأي خطوة بالزر «السابق». القائمة أدناه تختصر لك شنو مكتمل وشنو ناقص قبل ما تدوس «إنشاء الزبون».</p>
+
+            <section className="card" style={{ marginBottom: 14 }}>
+              <h3 style={{ color: 'var(--gold)', marginBottom: 10 }}>قائمة التحقق قبل الإنشاء</h3>
+              <ul className="check-list">
+                {readiness.map((r, i) => (
+                  <li key={i}>
+                    {r.ok ? <Check className="ok" /> : <TriangleAlert className="warn" />}
+                    <span>{r.text}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+
             <ReviewCard title="الهوية والتواصل">
               {kv([
                 ['الاسم', dash(name)],

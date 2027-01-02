@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import { Activity, Bell, CircleAlert, Search } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Activity, Bell, CircleAlert, CalendarClock, Shapes, RefreshCw, Search } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { LAST_SEEN_KEY } from '@/components/Shell';
-import { eventMeta, EmptyState, PageHead, TimelineItem } from '@/components/ui';
+import { countByLastDays, fmtDateTime } from '@/lib/format';
+import { eventMeta, BarChart, EmptyState, InfoNote, KpiCard, PageHead, TimelineItem } from '@/components/ui';
 import type { CentralEvent } from '@/lib/types';
 
 export default function EventsPage() {
@@ -13,22 +14,28 @@ export default function EventsPage() {
   const [type, setType] = useState('all');
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
+    const { data, error } = await supabase()
+      .from('central_events')
+      .select('*, tenants(name, slug)')
+      .order('created_at', { ascending: false })
+      .limit(200);
+    if (error) setErr(error.message);
+    setEvents((data ?? []) as unknown as CentralEvent[]);
+    setLastUpdated(new Date());
+    setLoading(false);
+  }, []);
 
   useEffect(() => {
     // فتح صفحة الأحداث يصفّر الإشعارات (جرس الشريط العلوي)
     localStorage.setItem(LAST_SEEN_KEY, new Date().toISOString());
-
-    (async () => {
-      const { data, error } = await supabase()
-        .from('central_events')
-        .select('*, tenants(name, slug)')
-        .order('created_at', { ascending: false })
-        .limit(200);
-      if (error) setErr(error.message);
-      setEvents((data ?? []) as unknown as CentralEvent[]);
-      setLoading(false);
-    })();
-  }, []);
+    void load();
+    const t = setInterval(() => void load(true), 60_000);
+    return () => clearInterval(t);
+  }, [load]);
 
   const types = useMemo(() => Array.from(new Set(events.map((e) => e.type))), [events]);
 
@@ -41,18 +48,55 @@ export default function EventsPage() {
     });
   }, [events, search, type]);
 
+  const last7 = useMemo(() => countByLastDays(events, 7), [events]);
+  const todayKey = useMemo(() => {
+    const n = new Date();
+    return `${n.getFullYear()}-${n.getMonth()}-${n.getDate()}`;
+  }, []);
+  const todayCount = last7.find((b) => b.key === todayKey)?.value ?? 0;
+
   return (
     <>
       <PageHead
         title="سجل الأحداث"
-        desc="كل ما حدث بالمنصة بالترتيب الزمني — من الإنشاءات والدفعات إلى الإيقافات."
-      />
+        desc="سجل زمني لكل ما يصير بالمنصة — من إنشاء زبون ودفعة وتجديد، إلى سدّ وإيقاف واجهة. كل عملية تسويها تُسجَّل هنا تلقائياً حتى ما تضيع متابعتها."
+      >
+        <button className="btn" disabled={loading} onClick={() => void load(true)} title="جلب آخر الأحداث الآن">
+          <RefreshCw size={16} className={loading ? 'rotating' : undefined} /> تحديث
+        </button>
+      </PageHead>
+
+      <p className="small faint" style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: -8, marginBottom: 14 }}>
+        <span className="live-dot" /> بيانات حية — تتحدث تلقائياً كل دقيقة
+        {lastUpdated ? <>· آخر تحديث {fmtDateTime(lastUpdated.toISOString())}</> : null}
+      </p>
+
       {err ? <p className="notice error"><CircleAlert /><span>{err}</span></p> : null}
 
-      <p className="small faint" style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 16 }}>
-        <Bell size={14} style={{ color: 'var(--gold)' }} />
+      <div className="kpis">
+        <KpiCard icon={Activity} tone="green" value={events.length} label="إجمالي الأحداث المسجلة" sub="بآخر ٢٠٠ حدث معروض هنا" />
+        <KpiCard icon={CalendarClock} tone="gold" value={todayCount} label="أحداث اليوم" sub="كل ما سجلته المنصة اليوم" />
+        <KpiCard icon={Shapes} tone="sky" value={types.length} label="أنواع مختلفة" sub="إنشاءات، دفعات، تجديدات، إيقافات…" />
+      </div>
+
+      <section className="card rise">
+        <div className="card-head">
+          <div>
+            <h2><Activity /> حركة الأحداث — آخر ٧ أيام</h2>
+            <p className="sub">كل عمود = عدد الأحداث المسجلة بهذاك اليوم. يساعدك تعرف الأيام النشطة بالمنصة.</p>
+          </div>
+        </div>
+        <BarChart
+          data={last7.map((b) => ({ label: b.label, value: b.value, title: `${b.title}: ${b.value} حدث` }))}
+          formatValue={(v) => String(Math.round(v))}
+          emptyText="لا أحداث بآخر ٧ أيام — ستظهر هنا فور حدوث أول عملية."
+        />
+      </section>
+
+      <InfoNote tone="gold">
+        <Bell size={14} style={{ color: 'var(--gold)', verticalAlign: -2, marginInlineEnd: 5 }} />
         فتح هذه الصفحة يُصفّر عداد الإشعارات بالجرس — الأحداث الجديدة بعدها ستظهر بالعدّاد مجدداً.
-      </p>
+      </InfoNote>
 
       <div className="filters-bar">
         <div className="search-box">
@@ -79,6 +123,12 @@ export default function EventsPage() {
       </div>
 
       <section className="card">
+        <div className="card-head">
+          <div>
+            <h2>القائمة الزمنية</h2>
+            <p className="sub">الأحدث بالأعلى — اضغط اسم الزبون للانتقال لملفه مباشرة.</p>
+          </div>
+        </div>
         {loading ? (
           <p className="muted">جارٍ تحميل الأحداث…</p>
         ) : filtered.length === 0 ? (
