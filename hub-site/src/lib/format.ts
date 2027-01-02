@@ -122,12 +122,92 @@ export function countByLastDays(
   return buckets;
 }
 
+/* تحويل الكلمات العربية الشائعة بمجال الزبائن إلى مقابل إنجليزي معروف */
+const SLUG_WORDS: Record<string, string> = {
+  مطعم: 'matam',
+  مطاعم: 'mataem',
+  كافيه: 'cafe',
+  مقهى: 'maqha',
+  كوفي: 'coffee',
+  صيدلية: 'saydalia',
+  صيدليه: 'saydalia',
+  مخبز: 'makhbaz',
+  حلويات: 'halawiyat',
+  متجر: 'matjar',
+  سوق: 'souq',
+  محل: 'mahal',
+  صالون: 'salon',
+  عيادة: 'eyada',
+  عياده: 'eyada',
+  مكتبة: 'maktaba',
+  مكتب: 'maktab',
+  فندق: 'funduq',
+  سوبرماركت: 'supermarket',
+  ماركت: 'market',
+  بيتزا: 'pizza',
+  مشويات: 'mashwiyat',
+  عصائر: 'asayer',
+  ملابس: 'malabis',
+  هواتف: 'hawatif',
+  اتصالات: 'itisalat',
+  تأجير: 'rent',
+  سيارات: 'cars',
+  بغداد: 'baghdad',
+  نور: 'nur',
+  خير: 'khair',
+  نجاح: 'najah',
+  سلام: 'salam',
+  حياة: 'hayat',
+  رحمن: 'rahman',
+  تنور: 'tannur',
+  نادي: 'nadi',
+  مركز: 'center',
+  شركة: 'company',
+  مؤسسة: 'foundation',
+};
+
+/* تفكيك الحروف العربية إلى مقابل لاتيني (بديل عند غياب الكلمة بالقاموس أعلاه) */
+const SLUG_LETTERS: Record<string, string> = {
+  ا: 'a', أ: 'a', إ: 'e', آ: 'a', ب: 'b', ت: 't', ث: 'th', ج: 'j', ح: 'h',
+  خ: 'kh', د: 'd', ذ: 'dh', ر: 'r', ز: 'z', س: 's', ش: 'sh', ص: 's', ض: 'd',
+  ط: 't', ظ: 'th', ع: 'a', غ: 'gh', ف: 'f', ق: 'q', ك: 'k', ل: 'l', م: 'm',
+  ن: 'n', ه: 'h', و: 'w', ي: 'y', ة: 'a', ى: 'a', ؤ: 'w', ئ: 'y', ء: '',
+};
+
+/**
+ * توليد رابط (slug) من الاسم — يدعم العربية والإنجليزية معاً.
+ * مثال: «مطعم لالا» ← matam-lala، «صيدلية النور» ← saydalia-nur
+ */
 export function slugify(input: string): string {
-  return input
+  if (!input) return '';
+  const lookup = (w: string) =>
+    SLUG_WORDS[w] ?? SLUG_WORDS[w.replace(/ة/g, 'ه')] ?? SLUG_WORDS[w.replace(/ه$/, 'ة')];
+
+  const parts = input
     .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9\s-]/g, '')
-    .replace(/\s+/g, '-')
-    .replace(/-+/g, '-')
-    .replace(/^-|-$/g, '');
+    .split(/\s+/)
+    .map((raw) => {
+      const clean = raw.replace(/[^\p{L}\p{N}]+/gu, '');
+      if (!clean) return '';
+      const hit = lookup(clean);
+      if (hit) return hit;
+      // تجريد «ال» التعريف من بداية الكلمة الطويلة لتحسين القراءة (النور ← nur)
+      const stripped = clean.startsWith('ال') && clean.length > 3 ? clean.slice(2) : clean;
+      const strippedHit = lookup(stripped);
+      if (strippedHit) return strippedHit;
+      let out = '';
+      for (const ch of stripped) {
+        if (SLUG_LETTERS[ch] !== undefined) out += SLUG_LETTERS[ch];
+        else if (/[a-z0-9]/i.test(ch)) out += ch.toLowerCase();
+        // أي حرف آخر (تشكيل، رموز، لغات أخرى) يُتجاهل
+      }
+      return out;
+    })
+    .filter(Boolean);
+
+  return parts
+    .join('-')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/-{2,}/g, '-')
+    .replace(/^-+|-+$/g, '');
 }

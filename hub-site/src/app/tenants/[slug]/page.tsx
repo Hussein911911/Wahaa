@@ -801,7 +801,7 @@ export default function TenantDetailPage() {
           <p className="small faint" style={{ marginTop: -4, marginBottom: 12 }}>البيانات الأساسية اللي تعرّف بيها الزبون وتتواصل وياه.</p>
           <div className="form-grid">
             {field('اسم الزبون', 'name', 'الاسم التجاري اللي يظهر بكل صفحات ملفه بالهب.')}
-            {field('الرابط (Slug)', 'slug', 'يُستعمل برابط صفحة الزبون — أحرف إنجليزية صغيرة وشرطات. تغييره ينقل الصفحة.', { dir: 'ltr' })}
+            {field('الرابط (Slug)', 'slug', 'رابط صفحة الزبون داخل الهب — وُلّد تلقائياً من الاسم عند الإنشاء. تغييره ينقل الصفحة.', { dir: 'ltr' })}
             <label className="field">
               <span className="lbl">نوع الموقع</span>
               <select value={edit.site_type} onChange={(e) => setEdit({ ...edit, site_type: e.target.value })}>
