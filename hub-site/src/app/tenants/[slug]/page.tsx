@@ -9,7 +9,7 @@ import {
   Play, Server, Unlock,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { callProjectApi, openProof, setTenantBlocked } from '@/lib/actions';
+import { callProjectApi, openProof, setTenantBlocked, type CfProjectOption } from '@/lib/actions';
 import { addMonths, daysLeft, fmtCompactIQD, fmtDate, fmtIQD, revenueByMonth } from '@/lib/format';
 import {
   methodLabels, planLabels, siteTypeLabels,
@@ -54,6 +54,7 @@ export default function TenantDetailPage() {
   const [cDeploy, setCDeploy] = useState(false);
   const [cProject, setCProject] = useState(false);
   const [cBlock, setCBlock] = useState(false);
+  const [cfProjects, setCfProjects] = useState<CfProjectOption[]>([]);
 
   // تعديل الحقول
   const [edit, setEdit] = useState<Record<string, string>>({});
@@ -124,6 +125,15 @@ export default function TenantDetailPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // جلب مشاريع Cloudflare الحقيقية لمنتقي اسم المشروع (إن كان الربط مكتملاً)
+  useEffect(() => {
+    callProjectApi({ action: 'cf_projects' })
+      .then((res) => {
+        if (res.ok && Array.isArray(res.projects)) setCfProjects(res.projects);
+      })
+      .catch(() => undefined);
+  }, []);
 
   if (loading) {
     return (
@@ -876,7 +886,33 @@ export default function TenantDetailPage() {
               </select>
               <span className="hint">مواقع الزبائن (مطاعم/متاجر/صيدليات) تُنشر على Pages عادة.</span>
             </label>
-            {field('اسم مشروع Cloudflare', 'deploy_project', 'الاسم بالضبط كما هو بلوحة Cloudflare — هذا ما يبحث عنه زر الإيقاف.', { dir: 'ltr' })}
+            {cfProjects.length > 0 ? (
+              <label className="field">
+                <span className="lbl">اسم مشروع Cloudflare</span>
+                <select
+                  value={edit.deploy_project ?? ''}
+                  onChange={(e) => {
+                    const name = e.target.value;
+                    const proj = cfProjects.find((p) => p.name === name);
+                    setEdit((prev) => ({
+                      ...prev,
+                      deploy_project: name,
+                      deploy_url: proj?.url ? proj.url : prev.deploy_url,
+                    }));
+                  }}
+                >
+                  <option value="">— اختر مشروع Pages من حسابك —</option>
+                  {[...new Set([edit.deploy_project ?? '', ...cfProjects.map((p) => p.name)])]
+                    .filter(Boolean)
+                    .map((n) => (
+                      <option key={n} value={n}>{n}</option>
+                    ))}
+                </select>
+                <span className="hint">هاي مشاريع Pages الحقيقية بحسابك — الاختيار من القائمة ينعبّي الاسم والرابط تلقائياً حتى ما يصير غلط إملائي.</span>
+              </label>
+            ) : (
+              field('اسم مشروع Cloudflare', 'deploy_project', 'الاسم بالضبط كما هو بلوحة Cloudflare — هذا ما يبحث عنه زر الإيقاف. (أكمل «ربط كلودفلير» بلوحة القيادة حتى تظهر القائمة هنا.)', { dir: 'ltr' })
+            )}
             {field('رابط الموقع المنشور', 'deploy_url', 'الرابط الحي اللي يفتحه الزوار (pages.dev أو دومين الزبون).', { dir: 'ltr' })}
           </div>
 

@@ -27,12 +27,25 @@ export async function setTenantBlocked(tenant: Tenant, blocked: boolean): Promis
   if (eErr) throw eErr;
 }
 
+export interface CfProjectOption {
+  name: string;
+  url: string;
+  subdomain?: string;
+}
+
 export interface ProjectApiResult {
   ok: boolean;
   error?: string;
   paused?: string[];
   failed?: { slug?: string; error?: string }[];
   count?: number;
+  cloudflareReady?: boolean;
+  hasToken?: boolean;
+  hasAccountId?: boolean;
+  accountId?: string;
+  tokenSource?: string | null;
+  projects?: CfProjectOption[];
+  projectsCount?: number;
 }
 
 /** استدعاء /api/project (التوكن يُقرأ في السيرفر فقط). */
