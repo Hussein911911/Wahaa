@@ -43,6 +43,10 @@ export default function DashboardPage() {
   const [autoPause, setAutoPause] = useState(false);
   const [tokenReady, setTokenReady] = useState<boolean | null>(null);
   const [cfReady, setCfReady] = useState<boolean | null>(null);
+  const [cfAccountId, setCfAccountId] = useState('');
+  const [cfTokenInput, setCfTokenInput] = useState('');
+  const [cfTokenSaved, setCfTokenSaved] = useState(false);
+  const [cfBusy, setCfBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -54,12 +58,13 @@ export default function DashboardPage() {
     const db = supabase();
     const now = new Date();
     const since6 = new Date(now.getFullYear(), now.getMonth() - 5, 1).toISOString();
-    const [tRes, eRes, pRes, sRes, tokRes] = await Promise.all([
+    const [tRes, eRes, pRes, sRes, tokRes, cfRes] = await Promise.all([
       db.from('tenants').select('*, subscriptions(*)').order('created_at', { ascending: false }),
       db.from('central_events').select('*, tenants(name, slug)').order('created_at', { ascending: false }).limit(10),
       db.from('payment_transactions').select('amount, paid_at').gte('paid_at', since6),
       db.from('platform_settings').select('value').eq('key', 'auto_pause').maybeSingle(),
       fetch('/api/project').then((r) => r.json()).catch(() => null),
+      callProjectApi({ action: 'cf_status' }).catch(() => null),
     ]);
     const list = (tRes.data ?? []) as unknown as Tenant[];
     setTenants(list);
@@ -76,7 +81,9 @@ export default function DashboardPage() {
     const v = sRes.data?.value;
     setAutoPause(v === true || v === 'true');
     setTokenReady(Boolean(tokRes?.ready));
-    setCfReady(Boolean(tokRes?.cloudflareReady));
+    setCfReady(Boolean(cfRes?.cloudflareReady ?? tokRes?.cloudflareReady));
+    if (cfRes?.accountId) setCfAccountId(cfRes.accountId);
+    setCfTokenSaved(Boolean(cfRes?.hasToken));
     setLastUpdated(new Date());
     setLoading(false);
   }, []);
@@ -139,6 +146,36 @@ export default function DashboardPage() {
       await load();
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function saveCfSettings(e: React.FormEvent) {
+    e.preventDefault();
+    if (!/^[a-fA-F0-9]{32}$/.test(cfAccountId.trim())) {
+      setErr('رقم حساب كلودفلير يجب أن يكون ٣٢ حرفاً — انسخه من رابط لوحة كلودفلير (dash.cloudflare.com/<الرقم>/...).');
+      return;
+    }
+    setCfBusy(true);
+    setMsg(null);
+    setErr(null);
+    try {
+      const res = await callProjectApi({
+        action: 'cf_save',
+        account_id: cfAccountId.trim(),
+        ...(cfTokenInput.trim() ? { api_token: cfTokenInput.trim() } : {}),
+      });
+      if (res.ok) {
+        setCfTokenInput('');
+        const n = res.projectsCount ?? 0;
+        setMsg(`حُفظ ربط كلودفلير ونجح اختبار الاتصال — بحسابك ${n} مشروع Pages${n >= 100 ? ' أو أكثر' : ''}، وزر «إيقاف الواجهة» صار جاهزاً للعمل.`);
+        await load(true);
+      } else {
+        setErr(res.error ?? 'تعذّر حفظ ربط كلودفلير.');
+      }
+    } catch (err2) {
+      setErr(err2 instanceof Error ? err2.message : 'تعذّر حفظ ربط كلودفلير.');
+    } finally {
+      setCfBusy(false);
     }
   }
 
@@ -385,16 +422,49 @@ export default function DashboardPage() {
             <div className="auto-row">
               <span className="auto-ic"><KeyRound /></span>
               <div className="auto-body">
-                <b>جاهزية مفاتيح الربط</b>
-                <p style={{ marginBottom: 7 }}>المفاتيح محفوظة بسيرفر الهب فقط — ما تطلع بالمتصفح أبداً.</p>
+                <b>ربط كلودفلير (لإيقاف الواجهة)</b>
+                <p style={{ marginBottom: 8 }}>
+                  عبّي هذني الحقلين مرة وحدة من هنا — بعدها كل زر إيقاف واجهة بالهب يشتغل مباشرة،
+                  وتختار مشروع الزبون من قائمة حقيقية بدل الكتابة اليدوية.
+                </p>
                 <p className={`status-line ${tokenReady ? 'ok' : 'bad'}`} style={{ marginBottom: 5 }}>
                   <span className="dot" />
                   {tokenReady === null ? 'توكن Supabase (إيقاف الداتابيس): جارٍ الفحص…' : tokenReady ? 'توكن Supabase (إيقاف الداتابيس): جاهز' : 'توكن Supabase (إيقاف الداتابيس): غير مضبوط — زر إيقاف الداتابيس سيرد بتعذّر آمن'}
                 </p>
-                <p className={`status-line ${cfReady ? 'ok' : 'bad'}`}>
+                <p className={`status-line ${cfReady ? 'ok' : 'bad'}`} style={{ marginBottom: 10 }}>
                   <span className="dot" />
-                  {cfReady === null ? 'توكن Cloudflare (إيقاف الواجهة): جارٍ الفحص…' : cfReady ? 'توكن Cloudflare (إيقاف الواجهة): جاهز' : 'توكن Cloudflare (إيقاف الواجهة): غير مضبوط — زر إيقاف الواجهة سيرد بتعذّر آمن'}
+                  {cfReady === null ? 'ربط كلودفلير: جارٍ الفحص…' : cfReady ? 'ربط كلودفلير: جاهز — إيقاف الواجهة يعمل' : 'ربط كلودفلير: غير مكتمل — أكمل الحقلين بالأسفل'}
                 </p>
+                <form onSubmit={saveCfSettings} style={{ display: 'grid', gap: 10 }}>
+                  <label className="field">
+                    <span className="lbl">رقم حساب كلودفلير (Account ID)</span>
+                    <input
+                      dir="ltr"
+                      value={cfAccountId}
+                      onChange={(e) => setCfAccountId(e.target.value)}
+                      placeholder="65f3c9602e9dfee7e3b7c8165e6aa36a"
+                      autoComplete="off"
+                    />
+                    <span className="hint">انسخه من رابط لوحة كلودفلير: dash.cloudflare.com/&lt;الرقم&gt;/ ← ٣٢ حرفاً.</span>
+                  </label>
+                  <label className="field">
+                    <span className="lbl">توكن كلودفلير (Cloudflare Pages · Edit)</span>
+                    <input
+                      dir="ltr"
+                      type="password"
+                      value={cfTokenInput}
+                      onChange={(e) => setCfTokenInput(e.target.value)}
+                      placeholder={cfTokenSaved ? 'محفوظ — اكتب توكن جديداً للاستبدال فقط' : 'الصق التوكن هنا'}
+                      autoComplete="off"
+                    />
+                    <span className="hint">يُحفظ بسيرفر الهب بجدول الإعدادات (مدير فقط) وما يطلع بالمتصفح أبداً. اتركه فارغاً للإبقاء على المحفوظ الحالي.</span>
+                  </label>
+                  <div className="row flush">
+                    <button className="btn btn-primary btn-sm" disabled={cfBusy} type="submit">
+                      {cfBusy ? <><span className="spin" /> جارٍ الحفظ والاختبار…</> : <><KeyRound size={15} /> حفظ واختبار الربط</>}
+                    </button>
+                  </div>
+                </form>
               </div>
             </div>
 

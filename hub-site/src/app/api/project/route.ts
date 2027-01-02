@@ -96,6 +96,49 @@ async function markRestored(db: ReturnType<typeof hubClientWithUserToken>, t: No
   });
 }
 
+/* ─── إعدادات كلودفلير: متغيرات الوركر أولاً، ثم جدول الإعدادات (مدير فقط) ─── */
+interface CfConfig {
+  token: string;
+  accountId: string;
+  ready: boolean;
+  tokenSource: 'env' | 'db' | null;
+  accountSource: 'env' | 'db' | null;
+}
+
+async function resolveCfConfig(db: ReturnType<typeof hubClientWithUserToken>): Promise<CfConfig> {
+  let token = CF_API_TOKEN;
+  let accountId = CF_ACCOUNT_ID;
+  let tokenSource: CfConfig['tokenSource'] = token ? 'env' : null;
+  let accountSource: CfConfig['accountSource'] = accountId ? 'env' : null;
+  if (!token || !accountId) {
+    const { data } = await db
+      .from('platform_settings')
+      .select('key, value')
+      .in('key', ['cloudflare_account_id', 'cloudflare_api_token']);
+    for (const row of (data ?? []) as { key: string; value: unknown }[]) {
+      const v = typeof row.value === 'string' ? row.value : '';
+      if (!v) continue;
+      if (row.key === 'cloudflare_api_token' && !token) {
+        token = v;
+        tokenSource = 'db';
+      }
+      if (row.key === 'cloudflare_account_id' && !accountId) {
+        accountId = v;
+        accountSource = 'db';
+      }
+    }
+  }
+  return { token, accountId, ready: Boolean(token && accountId), tokenSource, accountSource };
+}
+
+function cfProjectUrl(p: { name?: string; subdomain?: string; domains?: string[] }): string {
+  const pagesDomain = p.domains?.find((d) => d.endsWith('.pages.dev'));
+  if (pagesDomain) return `https://${pagesDomain}`;
+  const sub = (p.subdomain ?? '').replace(/^https?:\/\//, '').replace(/\/$/, '');
+  if (sub) return sub.includes('.') ? `https://${sub}` : `https://${sub}.pages.dev`;
+  return p.name ? `https://${p.name}.pages.dev` : '';
+}
+
 // ─── Cloudflare: إيقاف/استعادة نشر الواجهة (Pages) ──────────────────────────
 // يوقف الواجهة المنشورة بصفحة توقف (Worker داخل مشروع Pages نفسه) دون لمس
 // داتابيس الزبون، ويعطّل النشر التلقائي من Git حتى لا يعيد الدفع إحياء الموقع،
@@ -103,10 +146,10 @@ async function markRestored(db: ReturnType<typeof hubClientWithUserToken>, t: No
 
 type CfEnvelope<T> = { success: boolean; errors?: { message?: string }[]; result?: T };
 
-async function cfFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function cfFetch<T>(path: string, init: RequestInit = {}, token: string): Promise<T> {
   const res = await fetch(`https://api.cloudflare.com/client/v4${path}`, {
     ...init,
-    headers: { Authorization: `Bearer ${CF_API_TOKEN}`, ...(init.headers ?? {}) },
+    headers: { Authorization: `Bearer ${token}`, ...(init.headers ?? {}) },
   });
   const data = (await res.json().catch(() => null)) as CfEnvelope<T> | null;
   if (!res.ok || !data?.success) {
@@ -116,8 +159,8 @@ async function cfFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   return data.result as T;
 }
 
-function cfProjectPath(project: string) {
-  return `/accounts/${CF_ACCOUNT_ID}/pages/projects/${encodeURIComponent(project)}`;
+function cfProjectPath(project: string, accountId: string) {
+  return `/accounts/${accountId}/pages/projects/${encodeURIComponent(project)}`;
 }
 
 type CfDeployment = {
@@ -131,10 +174,10 @@ type CfProject = {
   source?: { type?: string; config?: Record<string, unknown> } | null;
 };
 
-async function setAutoProdDeploy(project: string, enabled: boolean) {
-  const current = await cfFetch<CfProject>(cfProjectPath(project));
+async function setAutoProdDeploy(project: string, enabled: boolean, token: string, accountId: string) {
+  const current = await cfFetch<CfProject>(cfProjectPath(project, accountId), {}, token);
   const source = current.source ?? { type: 'github' };
-  await cfFetch(cfProjectPath(project), {
+  await cfFetch(cfProjectPath(project, accountId), {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -143,7 +186,7 @@ async function setAutoProdDeploy(project: string, enabled: boolean) {
         config: { ...(source.config ?? {}), production_deployments_enabled: enabled },
       },
     }),
-  });
+  }, token);
   return current;
 }
 
@@ -164,9 +207,10 @@ function suspendedWorkerJs(tenantName: string): string {
 }
 
 async function deployStop(db: ReturnType<typeof hubClientWithUserToken>, t: NonNullable<TenantRow>) {
-  if (!CF_READY) {
+  const cf = await resolveCfConfig(db);
+  if (!cf.ready) {
     return NextResponse.json(
-      { ok: false, error: 'تعذّر إيقاف الواجهة: توكن كلودفلير غير مضبوط على السيرفر (CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID). لم يُغيَّر شيء.' },
+      { ok: false, error: 'تعذّر إيقاف الواجهة: ربط كلودفلير غير مكتمل — أكمل رقم الحساب والتوكن من قسم «ربط كلودفلير» بلوحة القيادة. لم يُغيَّر شيء.' },
       { status: 503 },
     );
   }
@@ -187,12 +231,14 @@ async function deployStop(db: ReturnType<typeof hubClientWithUserToken>, t: NonN
   let autoDisabledHere = false;
   try {
     const deployments = await cfFetch<CfDeployment[]>(
-      `${cfProjectPath(project)}/deployments?env=production&per_page=5`,
+      `${cfProjectPath(project, cf.accountId)}/deployments?env=production&per_page=5`,
+      {},
+      cf.token,
     );
     const lastGood =
       deployments.find((d) => d.latest_stage?.status === 'success') ?? deployments[0] ?? null;
 
-    const proj = await setAutoProdDeploy(project, false);
+    const proj = await setAutoProdDeploy(project, false, cf.token, cf.accountId);
     autoDisabledHere = true;
     const branch = proj.production_branch || 'main';
 
@@ -205,10 +251,10 @@ async function deployStop(db: ReturnType<typeof hubClientWithUserToken>, t: NonN
       new Blob([suspendedWorkerJs(t.name)], { type: 'application/javascript' }),
       '_worker.js',
     );
-    const created = await cfFetch<CfDeployment>(`${cfProjectPath(project)}/deployments`, {
+    const created = await cfFetch<CfDeployment>(`${cfProjectPath(project, cf.accountId)}/deployments`, {
       method: 'POST',
       body: form,
-    });
+    }, cf.token);
 
     await db
       .from('tenants')
@@ -223,7 +269,7 @@ async function deployStop(db: ReturnType<typeof hubClientWithUserToken>, t: NonN
     return NextResponse.json({ ok: true, slug: t.slug, project, placeholder_deployment: created.id });
   } catch (e) {
     if (autoDisabledHere) {
-      await setAutoProdDeploy(project, true).catch(() => undefined);
+      await setAutoProdDeploy(project, true, cf.token, cf.accountId).catch(() => undefined);
     }
     return NextResponse.json(
       { ok: false, error: e instanceof Error ? e.message : 'فشل إيقاف الواجهة عبر Cloudflare API.' },
@@ -233,9 +279,10 @@ async function deployStop(db: ReturnType<typeof hubClientWithUserToken>, t: NonN
 }
 
 async function deployResume(db: ReturnType<typeof hubClientWithUserToken>, t: NonNullable<TenantRow>) {
-  if (!CF_READY) {
+  const cf = await resolveCfConfig(db);
+  if (!cf.ready) {
     return NextResponse.json(
-      { ok: false, error: 'تعذّر تفعيل الواجهة: توكن كلودفلير غير مضبوط على السيرفر (CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID). لم يُغيَّر شيء.' },
+      { ok: false, error: 'تعذّر تفعيل الواجهة: ربط كلودفلير غير مكتمل — أكمل رقم الحساب والتوكن من قسم «ربط كلودفلير» بلوحة القيادة. لم يُغيَّر شيء.' },
       { status: 503 },
     );
   }
@@ -253,12 +300,12 @@ async function deployResume(db: ReturnType<typeof hubClientWithUserToken>, t: No
     );
   }
   try {
-    await cfFetch(`${cfProjectPath(project)}/deployments/${encodeURIComponent(t.deploy_last_good_id)}/rollback`, {
+    await cfFetch(`${cfProjectPath(project, cf.accountId)}/deployments/${encodeURIComponent(t.deploy_last_good_id)}/rollback`, {
       method: 'POST',
-    });
+    }, cf.token);
     let warning: string | undefined;
     try {
-      await setAutoProdDeploy(project, true);
+      await setAutoProdDeploy(project, true, cf.token, cf.accountId);
     } catch {
       warning = 'استُعيد النشر، لكن تعذّر إعادة تفعيل النشر التلقائي من Git — فعّله من إعدادات مشروع كلودفلير عند الحاجة.';
     }
@@ -328,6 +375,73 @@ export async function POST(request: Request) {
       }
     }
     return NextResponse.json({ ok: true, paused, failed, count: paused.length });
+  }
+
+  // حالة ربط كلودفلير (بلا قيم سرية بالرد — رقم الحساب غير سري)
+  if (body.action === 'cf_status') {
+    const cfg = await resolveCfConfig(db);
+    return NextResponse.json({
+      ok: true,
+      cloudflareReady: cfg.ready,
+      hasToken: Boolean(cfg.token),
+      hasAccountId: Boolean(cfg.accountId),
+      accountId: cfg.accountId,
+      tokenSource: cfg.tokenSource,
+    });
+  }
+
+  // حفظ إعدادات كلودفلير من لوحة التحكم (تُخزن بجدول الإعدادات — مدير فقط)
+  if (body.action === 'cf_save') {
+    const accountId = typeof body.account_id === 'string' ? body.account_id.trim() : '';
+    const tokenInput = typeof body.api_token === 'string' ? body.api_token.trim() : '';
+    if (!/^[a-fA-F0-9]{32}$/.test(accountId)) {
+      return NextResponse.json({ ok: false, error: 'رقم حساب كلودفلير يجب أن يكون ٣٢ حرفاً — انسخه من رابط لوحة كلودفلير (dash.cloudflare.com/<الرقم>/...).' }, { status: 400 });
+    }
+    const cfg = await resolveCfConfig(db);
+    const token = tokenInput || cfg.token;
+    if (!token) {
+      return NextResponse.json({ ok: false, error: 'الصق توكن كلودفلير بصلاحية Cloudflare Pages · Edit.' }, { status: 400 });
+    }
+    // اختبار الاتصال الفعلي قبل الحفظ — التوكن الخاطئ لا يُحفظ
+    let projectsCount = 0;
+    try {
+      const projects = await cfFetch<unknown[]>(`/accounts/${accountId}/pages/projects?per_page=100`, {}, token);
+      projectsCount = Array.isArray(projects) ? projects.length : 0;
+    } catch (e) {
+      return NextResponse.json({ ok: false, error: `فشل اختبار الاتصال بكلودفلير: ${e instanceof Error ? e.message : 'خطأ غير معروف'} — تأكد من رقم الحساب وصلاحيات التوكن، لم يُحفظ شيء.` }, { status: 400 });
+    }
+    const rows = [{ key: 'cloudflare_account_id', value: accountId }];
+    if (tokenInput) rows.push({ key: 'cloudflare_api_token', value: tokenInput });
+    const { error: upErr } = await db.from('platform_settings').upsert(rows, { onConflict: 'key' });
+    if (upErr) {
+      return NextResponse.json({ ok: false, error: upErr.message }, { status: 500 });
+    }
+    return NextResponse.json({ ok: true, cloudflareReady: true, hasToken: true, hasAccountId: true, accountId, projectsCount });
+  }
+
+  // قائمة مشاريع Pages بحساب كلودفلير — لاختيارها من واجهة الهب بدل الكتابة اليدوية
+  if (body.action === 'cf_projects') {
+    const cfg = await resolveCfConfig(db);
+    if (!cfg.ready) {
+      return NextResponse.json({ ok: false, error: 'ربط كلودفلير غير مكتمل — أكمل رقم الحساب والتوكن من لوحة القيادة أولاً.' }, { status: 503 });
+    }
+    try {
+      const projects = await cfFetch<{ name?: string; subdomain?: string; domains?: string[] }[]>(
+        `/accounts/${cfg.accountId}/pages/projects?per_page=100`,
+        {},
+        cfg.token,
+      );
+      return NextResponse.json({
+        ok: true,
+        projects: (projects ?? []).map((p) => ({
+          name: p.name ?? '',
+          subdomain: p.subdomain ?? '',
+          url: cfProjectUrl(p),
+        })),
+      });
+    } catch (e) {
+      return NextResponse.json({ ok: false, error: e instanceof Error ? e.message : 'فشل جلب مشاريع كلودفلير.' }, { status: 502 });
+    }
   }
 
   if (body.action === 'deploy_stop' || body.action === 'deploy_resume') {

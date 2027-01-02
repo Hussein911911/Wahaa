@@ -1,12 +1,13 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   ArrowLeft, ArrowRight, Check, CircleAlert, ClipboardCheck, CreditCard,
   Server, TriangleAlert, User, UserPlus,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { callProjectApi, type CfProjectOption } from '@/lib/actions';
 import { addMonths, fmtDate, slugify } from '@/lib/format';
 import { PageHead } from '@/components/ui';
 
@@ -75,6 +76,16 @@ export default function NewTenantPage() {
   const [deployType, setDeployType] = useState('pages');
   const [deployProject, setDeployProject] = useState('');
   const [deployUrl, setDeployUrl] = useState('');
+  const [cfProjects, setCfProjects] = useState<CfProjectOption[]>([]);
+
+  // جلب مشاريع Cloudflare الحقيقية لمنتقي اسم المشروع (إن كان الربط مكتملاً)
+  useEffect(() => {
+    callProjectApi({ action: 'cf_projects' })
+      .then((res) => {
+        if (res.ok && Array.isArray(res.projects)) setCfProjects(res.projects);
+      })
+      .catch(() => undefined);
+  }, []);
 
   const emptyToNull = (v: string) => (v.trim() === '' ? null : v.trim());
 
@@ -338,9 +349,30 @@ export default function NewTenantPage() {
                   <option value="worker">Cloudflare Worker (إيقاف الواجهة غير مدعوم بعد)</option>
                 </select>
               </F>
-              <F label="اسم مشروع Cloudflare" hint="الاسم بالضبط كما هو بلوحة Cloudflare (مثلاً: waha-site). هذا ما يبحث عنه زر الإيقاف.">
-                <input dir="ltr" value={deployProject} onChange={(e) => setDeployProject(e.target.value)} placeholder="tenant-site" />
-              </F>
+              {cfProjects.length > 0 ? (
+                <F label="اسم مشروع Cloudflare" hint="اختر من مشاريع Pages الحقيقية بحسابك — الاسم والرابط يُملآن تلقائياً حتى ما يصير غلط إملائي.">
+                  <select
+                    value={deployProject}
+                    onChange={(e) => {
+                      const name = e.target.value;
+                      setDeployProject(name);
+                      const proj = cfProjects.find((p) => p.name === name);
+                      if (proj?.url) setDeployUrl(proj.url);
+                    }}
+                  >
+                    <option value="">— اختر مشروع Pages —</option>
+                    {[...new Set([deployProject, ...cfProjects.map((p) => p.name)])]
+                      .filter(Boolean)
+                      .map((n) => (
+                        <option key={n} value={n}>{n}</option>
+                      ))}
+                  </select>
+                </F>
+              ) : (
+                <F label="اسم مشروع Cloudflare" hint="الاسم بالضبط كما هو بلوحة Cloudflare (مثلاً: waha-site). هذا ما يبحث عنه زر الإيقاف. (أكمل «ربط كلودفلير» بلوحة القيادة حتى تظهر هنا قائمة المشاريع الحقيقية.)">
+                  <input dir="ltr" value={deployProject} onChange={(e) => setDeployProject(e.target.value)} placeholder="tenant-site" />
+                </F>
+              )}
               <F label="رابط الموقع المنشور" hint="الرابط الحي اللي يفتحه زوار الموقع (pages.dev أو دومين الزبون).">
                 <input dir="ltr" value={deployUrl} onChange={(e) => setDeployUrl(e.target.value)} placeholder="https://tenant.pages.dev" />
               </F>
