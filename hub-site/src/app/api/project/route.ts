@@ -426,18 +426,29 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: 'ربط كلودفلير غير مكتمل — أكمل رقم الحساب والتوكن من لوحة القيادة أولاً.' }, { status: 503 });
     }
     try {
-      const projects = await cfFetch<{ name?: string; subdomain?: string; domains?: string[] }[]>(
-        `/accounts/${cfg.accountId}/pages/projects?per_page=100`,
-        {},
-        cfg.token,
-      );
+      const projects = await cfFetch<{
+        name?: string;
+        subdomain?: string;
+        domains?: string[];
+        production_branch?: string;
+        source?: { config?: { owner?: string; repo_name?: string; production_branch?: string } | null } | null;
+        latest_deployment?: { created_on?: string; latest_stage?: { status?: string } | null } | null;
+      }[]>(`/accounts/${cfg.accountId}/pages/projects?per_page=100`, {}, cfg.token);
       return NextResponse.json({
         ok: true,
-        projects: (projects ?? []).map((p) => ({
-          name: p.name ?? '',
-          subdomain: p.subdomain ?? '',
-          url: cfProjectUrl(p),
-        })),
+        projects: (projects ?? []).map((p) => {
+          const sc = p.source?.config ?? null;
+          const repoName = sc?.repo_name ? (sc.owner ? `${sc.owner}/${sc.repo_name}` : sc.repo_name) : '';
+          return {
+            name: p.name ?? '',
+            subdomain: p.subdomain ?? '',
+            url: cfProjectUrl(p),
+            productionBranch: p.production_branch || sc?.production_branch || '',
+            repoName,
+            latestStatus: p.latest_deployment?.latest_stage?.status ?? '',
+            latestAt: p.latest_deployment?.created_on ?? '',
+          };
+        }),
       });
     } catch (e) {
       return NextResponse.json({ ok: false, error: e instanceof Error ? e.message : 'فشل جلب مشاريع كلودفلير.' }, { status: 502 });

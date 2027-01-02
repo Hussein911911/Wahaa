@@ -5,17 +5,24 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import type { User } from '@supabase/supabase-js';
 import {
-  Activity, Bell, CircleAlert, LayoutDashboard, Lock, LogOut, Mail,
-  ShieldAlert, TriangleAlert, UserPlus, Users, Wallet,
+  Activity, Bell, CircleAlert, CloudOff, LayoutDashboard, Lock, LogOut, Mail,
+  OctagonX, ShieldAlert, TriangleAlert, UserPlus, Users, Wallet, X,
+  type LucideIcon,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { Avatar, Brand } from '@/components/ui';
+import { daysLeft, fmtDateTime } from '@/lib/format';
+import { Avatar, Brand, eventMeta } from '@/components/ui';
 
 export const LAST_SEEN_KEY = 'wahaa_hub_last_seen_events_at';
 
-function useBellCount(isAdmin: boolean): number {
+function useBellCount(isAdmin: boolean): [number, () => void] {
   const [count, setCount] = useState(0);
   const pathname = usePathname();
+
+  const clear = useCallback(() => {
+    localStorage.setItem(LAST_SEEN_KEY, new Date().toISOString());
+    setCount(0);
+  }, []);
 
   const refresh = useCallback(async () => {
     if (!isAdmin) return;
@@ -35,7 +42,33 @@ function useBellCount(isAdmin: boolean): number {
     return () => clearInterval(t);
   }, [refresh]);
 
-  return count;
+  return [count, clear];
+}
+
+/* ─── إشعارات ذكية: مرتبة حسب الأهمية (عاجل ← تنبيهات ← آخر نشاط) ─── */
+type NotifTone = 'red' | 'amber' | 'green' | 'sky' | 'violet';
+interface NotifItem {
+  id: string;
+  tone: NotifTone;
+  title: string;
+  desc?: string;
+  href: string;
+  when?: string;
+}
+interface NotifGroup {
+  key: string;
+  title: string;
+  tone: NotifTone;
+  Icon: LucideIcon;
+  items: NotifItem[];
+}
+
+function notifTone(tone: string): NotifTone {
+  if (tone === 'red') return 'red';
+  if (tone === 'amber' || tone === 'orange') return 'amber';
+  if (tone === 'green') return 'green';
+  if (tone === 'violet') return 'violet';
+  return 'sky';
 }
 
 const NAV = [
@@ -57,7 +90,95 @@ export default function Shell({ children }: { children: ReactNode }) {
   const [isAdmin, setIsAdmin] = useState<boolean | null>(null); // null = جارٍ التحقق
   const pathname = usePathname();
   const router = useRouter();
-  const bell = useBellCount(isAdmin === true);
+  const [bell, clearBell] = useBellCount(isAdmin === true);
+  const [trayOpen, setTrayOpen] = useState(false);
+  const [notifGroups, setNotifGroups] = useState<NotifGroup[]>([]);
+  const [notifLoading, setNotifLoading] = useState(false);
+
+  const fetchNotifications = useCallback(async () => {
+    const db = supabase();
+    const [eRes, tRes] = await Promise.all([
+      db.from('central_events').select('*, tenants(name, slug)').order('created_at', { ascending: false }).limit(12),
+      db
+        .from('tenants')
+        .select('id, slug, name, stage, deploy_status, subscriptions(current_period_end)')
+        .or('stage.in.(warn_7d,warn_3d,blocked),deploy_status.eq.stopped'),
+    ]);
+
+    type TenantLite = {
+      id: string; slug: string; name: string; stage: string; deploy_status: string;
+      subscriptions?: { current_period_end?: string } | { current_period_end?: string }[] | null;
+    };
+    const tenants = (tRes.data ?? []) as unknown as TenantLite[];
+    const subEnd = (t: TenantLite) => {
+      const s = Array.isArray(t.subscriptions) ? t.subscriptions[0] : t.subscriptions;
+      return s?.current_period_end ?? null;
+    };
+
+    const urgent: NotifItem[] = [];
+    const warn: (NotifItem & { left: number })[] = [];
+    for (const t of tenants) {
+      const href = `/tenants/${t.slug}`;
+      if (t.stage === 'blocked') {
+        urgent.push({
+          id: `blocked-${t.id}`, tone: 'red',
+          title: `اشتراك مسدود: ${t.name}`,
+          desc: 'افتح ملفه لتجديد الاشتراك أو إيقاف واجهته من كلودفلير.',
+          href,
+        });
+      }
+      if (t.deploy_status === 'stopped') {
+        urgent.push({
+          id: `stopped-${t.id}`, tone: 'red',
+          title: `واجهة موقوفة: ${t.name}`,
+          desc: 'الزوار يشوفون صفحة «الموقع موقوف مؤقتاً» — فعّلها من ملفه عند الدفع.',
+          href,
+        });
+      }
+      if (t.stage === 'warn_3d' || t.stage === 'warn_7d') {
+        const left = daysLeft(subEnd(t));
+        warn.push({
+          id: `warn-${t.id}`, tone: 'amber', left: left ?? 999,
+          title: `ينتهي اشتراك ${t.name} ${left === null ? 'قريباً' : left < 0 ? `منذ ${Math.abs(left)} يوم` : left === 0 ? 'اليوم' : `بعد ${left} يوم`}`,
+          desc: 'سجّل دفعة من ملفه قبل الانتهاء.',
+          href,
+        });
+      }
+    }
+    warn.sort((a, b) => a.left - b.left);
+
+    type EventLite = {
+      id: string; type: string; message: string; created_at: string;
+      tenants?: { name: string; slug: string } | null;
+    };
+    const activity: NotifItem[] = ((eRes.data ?? []) as unknown as EventLite[]).map((ev) => ({
+      id: `ev-${ev.id}`,
+      tone: notifTone(eventMeta(ev.type).tone),
+      title: ev.message,
+      desc: ev.tenants?.name ?? undefined,
+      href: ev.tenants ? `/tenants/${ev.tenants.slug}` : '/events',
+      when: fmtDateTime(ev.created_at),
+    }));
+
+    const groups: NotifGroup[] = [];
+    if (urgent.length) groups.push({ key: 'urgent', title: 'عاجل — يحتاج إجراء', tone: 'red', Icon: OctagonX, items: urgent.slice(0, 6) });
+    if (warn.length) groups.push({ key: 'warn', title: 'تنبيهات قريبة', tone: 'amber', Icon: TriangleAlert, items: warn.slice(0, 6) });
+    if (activity.length) groups.push({ key: 'activity', title: 'آخر النشاط', tone: 'sky', Icon: Activity, items: activity.slice(0, 8) });
+    setNotifGroups(groups);
+  }, []);
+
+  useEffect(() => {
+    if (!trayOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setTrayOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    const t = setInterval(() => void fetchNotifications(), 60_000);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      clearInterval(t);
+    };
+  }, [trayOpen, fetchNotifications]);
 
   const checkAdmin = useCallback(async (u: User | null) => {
     if (!u) {
@@ -129,11 +250,73 @@ export default function Shell({ children }: { children: ReactNode }) {
     );
   }
 
+  async function toggleTray() {
+    if (trayOpen) {
+      setTrayOpen(false);
+      return;
+    }
+    setTrayOpen(true);
+    setNotifLoading(true);
+    await fetchNotifications();
+    setNotifLoading(false);
+    clearBell();
+  }
+
   const bellBtn = (
-    <Link href="/events" className="icon-btn" title="الإشعارات — أحداث جديدة منذ آخر زيارة" aria-label="الإشعارات">
-      <Bell />
-      {bell > 0 ? <span className="bell-badge">{bell}</span> : null}
-    </Link>
+    <span className="notif-wrap">
+      <button
+        type="button"
+        className="icon-btn"
+        onClick={() => void toggleTray()}
+        title="الإشعارات الذكية — مرتبة حسب الأهمية"
+        aria-label="الإشعارات الذكية"
+        aria-haspopup="dialog"
+        aria-expanded={trayOpen}
+      >
+        <Bell />
+        {bell > 0 ? <span className="bell-badge">{bell}</span> : null}
+      </button>
+      {trayOpen ? (
+        <>
+          <span className="notif-overlay" onClick={() => setTrayOpen(false)} />
+          <span className="notif-pop" role="dialog" aria-label="الإشعارات الذكية">
+            <span className="notif-head">
+              <span>
+                <b>الإشعارات الذكية</b>
+                <span className="notif-sub"><span className="live-dot" /> مرتبة حسب الأهمية — عاجل أولاً</span>
+              </span>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setTrayOpen(false)} aria-label="إغلاق الإشعارات">
+                <X size={16} />
+              </button>
+            </span>
+            {notifLoading && notifGroups.length === 0 ? (
+              <span className="notif-empty"><span className="spin dark" /> جارٍ جلب الإشعارات…</span>
+            ) : notifGroups.length === 0 ? (
+              <span className="notif-empty">ما أكو شي يحتاج متابعة الآن — المنصة هادئة.</span>
+            ) : (
+              notifGroups.map((g) => (
+                <span key={g.key} className="notif-group">
+                  <span className={`notif-group-title ${g.tone}`}><g.Icon size={14} /> {g.title}</span>
+                  {g.items.map((it) => (
+                    <Link key={it.id} href={it.href} className="notif-item" onClick={() => setTrayOpen(false)}>
+                      <span className={`notif-ic ${it.tone}`}><g.Icon /></span>
+                      <span className="notif-body">
+                        <span className="notif-title">{it.title}</span>
+                        {it.desc ? <span className="notif-desc">{it.desc}</span> : null}
+                        {it.when ? <span className="notif-when">{it.when}</span> : null}
+                      </span>
+                    </Link>
+                  ))}
+                </span>
+              ))
+            )}
+            <Link href="/events" className="notif-foot" onClick={() => setTrayOpen(false)}>
+              فتح سجل الأحداث الكامل
+            </Link>
+          </span>
+        </>
+      ) : null}
+    </span>
   );
 
   return (

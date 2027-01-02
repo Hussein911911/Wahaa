@@ -31,6 +31,10 @@ export interface CfProjectOption {
   name: string;
   url: string;
   subdomain?: string;
+  productionBranch?: string;
+  repoName?: string;
+  latestStatus?: string;
+  latestAt?: string;
 }
 
 export interface ProjectApiResult {

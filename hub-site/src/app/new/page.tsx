@@ -1,27 +1,27 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  ArrowLeft, ArrowRight, Check, CircleAlert, ClipboardCheck, CreditCard,
-  Server, TriangleAlert, User, UserPlus,
+  ArrowLeft, ArrowRight, Check, CircleAlert, ClipboardCheck, Cloud, CreditCard,
+  ExternalLink, RefreshCw, TriangleAlert, User, UserPlus,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { callProjectApi, type CfProjectOption } from '@/lib/actions';
 import { addMonths, fmtDate, slugify } from '@/lib/format';
-import { PageHead } from '@/components/ui';
+import { InfoNote, PageHead } from '@/components/ui';
 
 const STEPS = [
-  { label: 'الهوية', Icon: User },
-  { label: 'الاشتراك', Icon: CreditCard },
-  { label: 'البنية والنشر', Icon: Server },
+  { label: 'مشروع كلودفلير', Icon: Cloud },
+  { label: 'الهوية والتواصل', Icon: User },
+  { label: 'الاشتراك والبنية', Icon: CreditCard },
   { label: 'المراجعة', Icon: ClipboardCheck },
 ];
 
 const STEP_DESC = [
-  'نسجّل بهالخطوة منو الزبون وشلون تتواصل وياه — هاي البيانات الأساسية.',
-  'نحدد فئة اشتراكه ومدته الأولى ونوع عزل مشروع قاعدة بياناته.',
-  'معلومات بنية الموقع اختيارية وتكدر تكملها لاحقاً — أهم شي اسم مشروع Cloudflare حتى يشتغل زر «إيقاف الواجهة».',
+  'أول شي اختار موقع الزبون من مشاريع Cloudflare الحقيقية بحسابك — الاسم والرابط وبقية التفاصيل تنكتب تلقائياً تحت.',
+  'بعدها اكتب بس الاسم التجاري للزبون وبيانات تواصله.',
+  'حدد فئة الاشتراك ومدته الأولى ونوع العزل، وبقية حقول البنية اختيارية للتوثيق.',
   'راجع كلشي قبل الإنشاء — الناقص والمهم يبين بقائمة التحقق أدناه.',
 ];
 
@@ -73,19 +73,51 @@ export default function NewTenantPage() {
   const [provider, setProvider] = useState('supabase');
   const [apiEndpoint, setApiEndpoint] = useState('');
   const [cdnUrl, setCdnUrl] = useState('');
+
+  // النشر على Cloudflare (الخطوة الأولى)
   const [deployType, setDeployType] = useState('pages');
   const [deployProject, setDeployProject] = useState('');
   const [deployUrl, setDeployUrl] = useState('');
   const [cfProjects, setCfProjects] = useState<CfProjectOption[]>([]);
+  const [cfLoading, setCfLoading] = useState(true);
+  const [cfError, setCfError] = useState<string | null>(null);
 
-  // جلب مشاريع Cloudflare الحقيقية لمنتقي اسم المشروع (إن كان الربط مكتملاً)
-  useEffect(() => {
-    callProjectApi({ action: 'cf_projects' })
-      .then((res) => {
-        if (res.ok && Array.isArray(res.projects)) setCfProjects(res.projects);
-      })
-      .catch(() => undefined);
+  const loadProjects = useCallback(async () => {
+    setCfLoading(true);
+    setCfError(null);
+    try {
+      const res = await callProjectApi({ action: 'cf_projects' });
+      if (res.ok && Array.isArray(res.projects)) {
+        setCfProjects(res.projects);
+      } else if (res.error) {
+        setCfError(res.error);
+      }
+    } catch {
+      setCfError('تعذّر جلب المشاريع من كلودفلير.');
+    } finally {
+      setCfLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void loadProjects();
+  }, [loadProjects]);
+
+  const selectedProj = cfProjects.find((p) => p.name === deployProject);
+
+  /** اختيار مشروع: تعبئة الاسم والرابط والتفاصيل تلقائياً */
+  function pickProject(proj: CfProjectOption) {
+    setDeployProject(proj.name);
+    setDeployType('pages');
+    if (proj.url) setDeployUrl(proj.url);
+    if (!slugTouched) setSlug(proj.name);
+    if (!name) setName(proj.name);
+  }
+
+  function skipProject() {
+    setDeployProject('');
+    setDeployUrl('');
+  }
 
   const emptyToNull = (v: string) => (v.trim() === '' ? null : v.trim());
 
@@ -95,7 +127,7 @@ export default function NewTenantPage() {
   }
 
   function validateStep(): string | null {
-    if (step === 0) {
+    if (step === 1) {
       if (!name.trim()) return 'اسم الزبون مطلوب.';
       if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug.trim()))
         return 'الرابط (slug) فارغ أو غير صالح — اكتب الاسم أولاً ليُولّد تلقائياً، أو اكتبه بالإنجليزية (أحرف صغيرة وأرقام وشرطات).';
@@ -109,6 +141,7 @@ export default function NewTenantPage() {
     const v = validateStep();
     if (v) {
       setErr(v);
+      setStep(1);
       return;
     }
     setBusy(true);
@@ -145,7 +178,7 @@ export default function NewTenantPage() {
     if (tErr) {
       setBusy(false);
       setErr(tErr.message.includes('duplicate') || tErr.message.includes('unique') ? 'هذا الرابط (slug) مستخدم من قبل — اختر slugاً آخر.' : tErr.message);
-      setStep(0);
+      setStep(1);
       return;
     }
 
@@ -191,18 +224,18 @@ export default function NewTenantPage() {
   const periodEndPreview = fmtDate(addMonths(new Date(), months).toISOString());
   const readiness: { ok: boolean; text: string }[] = [
     {
+      ok: deployProject.trim() !== '',
+      text: deployProject.trim() !== ''
+        ? `مشروع Cloudflare مضبوط (${deployProject.trim()}) — زر «إيقاف الواجهة» رح يشتغل لهذا الزبون.`
+        : 'تنبيه: بدون مشروع Cloudflare مختار، زر «إيقاف الواجهة» ما رح يشتغل — تكدر تختاره لاحقاً من «تعديل البيانات» بملف الزبون.',
+    },
+    {
       ok: name.trim() !== '' && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug.trim()) && ownerEmail.trim() !== '' && ownerPhone.trim() !== '',
       text: 'الهوية والتواصل مكتملة (الاسم، الرابط، الإيميل، الهاتف) — وهي الحقول المطلوبة الوحيدة.',
     },
     {
       ok: true,
       text: `الاشتراك الأول: فئة ${plan} لمدة ${months} ${months === 1 ? 'شهر' : 'أشهر'} — ينتهي بتاريخ ${periodEndPreview}.`,
-    },
-    {
-      ok: deployProject.trim() !== '',
-      text: deployProject.trim() !== ''
-        ? `اسم مشروع Cloudflare مضبوط (${deployProject.trim()}) — زر «إيقاف الواجهة» رح يشتغل لهذا الزبون.`
-        : 'تنبيه: بدون اسم مشروع Cloudflare، زر «إيقاف الواجهة» ما رح يشتغل — تكدر تضيفه لاحقاً من «تعديل البيانات» بملف الزبون.',
     },
     {
       ok: deployUrl.trim() !== '',
@@ -222,7 +255,7 @@ export default function NewTenantPage() {
     <>
       <PageHead
         title="إضافة زبون جديد"
-        desc="أربع خطوات بسيطة. هذا يضيف سجل الزبون بالهب فقط — لا تُنشأ أي منظمة أو مشروع جديد من هنا (المشاريع تُبنى يدوياً بجلسة تشغيل منفصلة)."
+        desc="أول خطوة تختار مشروع الموقع من Cloudflare وتفاصيله تنكتب تلقائياً، وبعدها تكتب بيانات التواصل فقط. هذا يضيف سجل الزبون بالهب — لا تُنشأ أي مشاريع جديدة من هنا."
       />
 
       {err ? <p className="notice error"><CircleAlert /><span>{err}</span></p> : null}
@@ -246,15 +279,121 @@ export default function NewTenantPage() {
       <section className="card">
         {step === 0 && (
           <>
-            <h2>١) هوية الزبون وتواصله</h2>
+            <h2>١) اختر مشروع موقع الزبون من Cloudflare</h2>
+            <p className="muted small" style={{ marginBottom: 14 }}>
+              هاي مشاريع Pages الحقيقية بحسابك — اضغط أي مشروع فتنكتب تفاصيله تلقائياً تحت
+              (الاسم، الرابط الحي، وفرع النشر). ما عندك مشروع جاهز؟ اختر «بدون مشروع بعد» وكمل لاحقاً.
+            </p>
+
+            {cfLoading ? (
+              <p className="muted"><span className="spin dark" /> جارٍ جلب مشاريعك من كلودفلير…</p>
+            ) : cfProjects.length > 0 ? (
+              <>
+                <div className="proj-grid" role="radiogroup" aria-label="مشاريع Cloudflare">
+                  {cfProjects.map((p) => (
+                    <button
+                      key={p.name}
+                      type="button"
+                      role="radio"
+                      aria-checked={deployProject === p.name}
+                      className={`proj-card${deployProject === p.name ? ' selected' : ''}`}
+                      onClick={() => pickProject(p)}
+                    >
+                      <span className="proj-top">
+                        <Cloud />
+                        <b dir="ltr">{p.name}</b>
+                        {deployProject === p.name ? <Check className="proj-check" /> : null}
+                      </span>
+                      <span className="proj-url" dir="ltr">{p.url}</span>
+                      {p.latestStatus ? (
+                        <span className="small faint">آخر نشر: {p.latestStatus}{p.latestAt ? ` · ${fmtDate(p.latestAt)}` : ''}</span>
+                      ) : null}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={deployProject === ''}
+                    className={`proj-card skip${deployProject === '' ? ' selected' : ''}`}
+                    onClick={skipProject}
+                  >
+                    <span className="proj-top">
+                      <TriangleAlert />
+                      <b>بدون مشروع بعد</b>
+                    </span>
+                    <span className="small faint">أكمل بيانات التواصل هسه واربط المشروع لاحقاً من ملف الزبون</span>
+                  </button>
+                </div>
+
+                {selectedProj ? (
+                  <section className="card" style={{ marginTop: 16, marginBottom: 0, background: 'var(--surface2)' }}>
+                    <h3 style={{ color: 'var(--gold)', marginBottom: 10 }}>تفاصيل المشروع — تُعبّى تلقائياً</h3>
+                    {kv([
+                      ['اسم المشروع', <span dir="ltr">{selectedProj.name}</span>],
+                      ['الرابط الحي', selectedProj.url ? (
+                        <a href={selectedProj.url} target="_blank" rel="noreferrer"><span dir="ltr">{selectedProj.url}</span> <ExternalLink size={13} style={{ verticalAlign: -2 }} /></a>
+                      ) : dash('')],
+                      ['نوع النشر', 'Cloudflare Pages'],
+                      ['فرع الإنتاج', dash(selectedProj.productionBranch ?? '')],
+                      ['مستودع الكود', selectedProj.repoName ? <span dir="ltr">{selectedProj.repoName}</span> : dash('')],
+                      ['آخر نشر', selectedProj.latestStatus ? `${selectedProj.latestStatus}${selectedProj.latestAt ? ` · ${fmtDate(selectedProj.latestAt)}` : ''}` : dash('')],
+                      ['جاهزية الإيقاف', <span style={{ color: 'var(--green)', fontWeight: 800 }}>مضبوط — زر «إيقاف الواجهة» رح يعمل لهذا الزبون</span>],
+                    ])}
+                  </section>
+                ) : (
+                  <p className="small faint" style={{ marginTop: 12, marginBottom: 0 }}>
+                    ما اخترت مشروع بعد — تكدر تكمل بدون مشروع بالخطوات الجاية وتضيفه لاحقاً من ملف الزبون.
+                  </p>
+                )}
+              </>
+            ) : (
+              <>
+                <InfoNote tone="gold" title="قائمة المشاريع ما وصلت">
+                  أكمل «ربط كلودفلير» من لوحة القيادة (رقم الحساب + التوكن) حتى تطلع مشاريعك الحقيقية هنا.
+                  أو اكتب اسم المشروع يدوياً بالأسفل — بس تأكد من تطابقه حرفياً مع لوحة Cloudflare.
+                </InfoNote>
+                {cfError ? <p className="small faint">{cfError}</p> : null}
+                <div className="form-grid">
+                  <F label="اسم مشروع Cloudflare (يدوي)" hint="الاسم بالضبط كما هو بلوحة Cloudflare — هذا ما يبحث عنه زر الإيقاف.">
+                    <input
+                      dir="ltr"
+                      value={deployProject}
+                      onChange={(e) => {
+                        setDeployProject(e.target.value);
+                        if (!slugTouched) setSlug(slugify(e.target.value));
+                      }}
+                      placeholder="tenant-site"
+                    />
+                  </F>
+                  <F label="رابط الموقع المنشور">
+                    <input dir="ltr" value={deployUrl} onChange={(e) => setDeployUrl(e.target.value)} placeholder="https://tenant.pages.dev" />
+                  </F>
+                </div>
+                <div className="row flush" style={{ marginTop: 12 }}>
+                  <button type="button" className="btn btn-sm" disabled={cfLoading} onClick={() => void loadProjects()}>
+                    <RefreshCw size={15} className={cfLoading ? 'rotating' : undefined} /> إعادة جلب المشاريع
+                  </button>
+                </div>
+              </>
+            )}
+          </>
+        )}
+
+        {step === 1 && (
+          <>
+            <h2>٢) هوية الزبون وتواصله</h2>
+            <p className="muted small" style={{ marginBottom: 14 }}>
+              الاسم هنا هو الاسم التجاري اللي يظهر للناس بكل مكان — اكتبه بالعربي مثل ما تحب،
+              والرابط تحت يتولّد تلقائياً من الاسم أو من مشروع كلودفلير اللي اخترته.
+            </p>
             <div className="form-grid">
               <F label="اسم الزبون *" hint="الاسم التجاري كما يعرفه الناس — يظهر بكل صفحة بالهب.">
-                <input value={name} onChange={(e) => onName(e.target.value)} placeholder="مثال: مطعم واحة" />
+                <input value={name} onChange={(e) => onName(e.target.value)} placeholder={selectedProj ? selectedProj.name : 'مثال: مطعم واحة'} />
               </F>
               <F label="الرابط (Slug) — يُولّد تلقائياً" hint="رابط صفحة الزبون داخل الهب فقط — يُولّد تلقائياً من الاسم حتى لو كان عربياً، فما تحتاج تكتبه أبداً. عدّله فقط إن أردت رابطاً خاصاً.">
                 <input dir="ltr" value={slug} onChange={(e) => { setSlug(e.target.value); setSlugTouched(true); }} placeholder="waha" />
               </F>
-              <F label="نوع الموقع" hint="يساعد على تصنيف الزبائن بالجارتات بلوحة القيادة.">
+              <F label="نوع الموقع" hint="يساعد على تصنيف الزبون بالجارتات بلوحة القيادة.">
                 <select value={siteType} onChange={(e) => setSiteType(e.target.value)}>
                   <option value="restaurant">مطعم / كافيه</option>
                   <option value="store">متجر</option>
@@ -262,7 +401,7 @@ export default function NewTenantPage() {
                   <option value="other">أخرى</option>
                 </select>
               </F>
-              <F label="الدومين" hint="اختياري — اتركه فارغاً إن لم يوجد دومين بعد (سنتكفي برابط pages.dev).">
+              <F label="الدومين" hint="اختياري — اتركه فارغاً إن لم يوجد دومين بعد (سنكتفي برابط pages.dev).">
                 <input dir="ltr" value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="waha.example.com" />
               </F>
               <F label="إيميل المالك *" hint="يُنشأ لهذا الإيميل سجل «مالك» بملف الزبون تلقائياً عند الإنشاء.">
@@ -280,9 +419,9 @@ export default function NewTenantPage() {
           </>
         )}
 
-        {step === 1 && (
+        {step === 2 && (
           <>
-            <h2>٢) الاشتراك والعزل</h2>
+            <h2>٣) الاشتراك والعزل</h2>
             <div className="form-grid">
               <F label="فئة الاشتراك" hint="تظهر بقائمة الزبائن — لا يوجد دفع إلكتروني، التجديد يدوي من ملف الزبون.">
                 <select value={plan} onChange={(e) => setPlan(e.target.value)}>
@@ -304,19 +443,18 @@ export default function NewTenantPage() {
                   <option value="shared">مشترك (shared)</option>
                 </select>
               </F>
+              <F label="نوع نشر الموقع" hint="مواقع الزبائن (مطاعم، متاجر، صيدليات) تُنشر على Pages عادة — اخترناه تلقائياً مع المشروع.">
+                <select value={deployType} onChange={(e) => setDeployType(e.target.value)}>
+                  <option value="pages">Cloudflare Pages</option>
+                  <option value="worker">Cloudflare Worker (إيقاف الواجهة غير مدعوم بعد)</option>
+                </select>
+              </F>
             </div>
-          </>
-        )}
 
-        {step === 2 && (
-          <>
-            <h2>٣) البنية والنشر</h2>
-            <p className="muted small" style={{ marginBottom: 14 }}>
-              كل الحقول هنا <b>اختيارية</b> — تكدر تعبّيها هسه أو لاحقاً من «تعديل البيانات» بملف الزبون.
-              الاستثناء الوحيد: اسم مشروع Cloudflare — بدونه زر «إيقاف الواجهة» ما يشتغل.
+            <h3 style={{ color: 'var(--gold)', marginTop: 24 }}>مشروع قاعدة البيانات — Supabase (اختياري للتوثيق)</h3>
+            <p className="muted small" style={{ marginBottom: 12 }}>
+              كل الحقول هنا اختيارية — تكدر تعبّيها هسه أو لاحقاً من «تعديل البيانات» بملف الزبون.
             </p>
-
-            <h3 style={{ color: 'var(--gold)' }}>مشروع قاعدة البيانات — Supabase (اختياري للتوثيق)</h3>
             <div className="form-grid">
               <F label="Project Ref" hint="معرف مشروع سوبربيس مال الزبون (20 حرفاً).">
                 <input dir="ltr" value={projectRef} onChange={(e) => setProjectRef(e.target.value)} placeholder="abcdefghijklmnopqrst" />
@@ -340,43 +478,6 @@ export default function NewTenantPage() {
                 <input dir="ltr" value={cdnUrl} onChange={(e) => setCdnUrl(e.target.value)} placeholder="https://cdn.example.com" />
               </F>
             </div>
-
-            <h3 style={{ color: 'var(--gold)', marginTop: 24 }}>النشر على Cloudflare — لزر إيقاف الواجهة لاحقاً</h3>
-            <div className="form-grid">
-              <F label="نوع نشر Cloudflare" hint="مواقع الزبائن (مطاعم، متاجر، صيدليات) تُنشر على Pages عادة.">
-                <select value={deployType} onChange={(e) => setDeployType(e.target.value)}>
-                  <option value="pages">Cloudflare Pages</option>
-                  <option value="worker">Cloudflare Worker (إيقاف الواجهة غير مدعوم بعد)</option>
-                </select>
-              </F>
-              {cfProjects.length > 0 ? (
-                <F label="اسم مشروع Cloudflare" hint="اختر من مشاريع Pages الحقيقية بحسابك — الاسم والرابط يُملآن تلقائياً حتى ما يصير غلط إملائي.">
-                  <select
-                    value={deployProject}
-                    onChange={(e) => {
-                      const name = e.target.value;
-                      setDeployProject(name);
-                      const proj = cfProjects.find((p) => p.name === name);
-                      if (proj?.url) setDeployUrl(proj.url);
-                    }}
-                  >
-                    <option value="">— اختر مشروع Pages —</option>
-                    {[...new Set([deployProject, ...cfProjects.map((p) => p.name)])]
-                      .filter(Boolean)
-                      .map((n) => (
-                        <option key={n} value={n}>{n}</option>
-                      ))}
-                  </select>
-                </F>
-              ) : (
-                <F label="اسم مشروع Cloudflare" hint="الاسم بالضبط كما هو بلوحة Cloudflare (مثلاً: waha-site). هذا ما يبحث عنه زر الإيقاف. (أكمل «ربط كلودفلير» بلوحة القيادة حتى تظهر هنا قائمة المشاريع الحقيقية.)">
-                  <input dir="ltr" value={deployProject} onChange={(e) => setDeployProject(e.target.value)} placeholder="tenant-site" />
-                </F>
-              )}
-              <F label="رابط الموقع المنشور" hint="الرابط الحي اللي يفتحه زوار الموقع (pages.dev أو دومين الزبون).">
-                <input dir="ltr" value={deployUrl} onChange={(e) => setDeployUrl(e.target.value)} placeholder="https://tenant.pages.dev" />
-              </F>
-            </div>
           </>
         )}
 
@@ -397,6 +498,15 @@ export default function NewTenantPage() {
               </ul>
             </section>
 
+            <ReviewCard title="مشروع كلودفلير">
+              {kv([
+                ['اسم المشروع', selectedProj || deployProject.trim() ? <span dir="ltr">{deployProject}</span> : dash('')],
+                ['الرابط الحي', deployUrl.trim() ? <span dir="ltr">{deployUrl}</span> : dash('')],
+                ['نوع النشر', deployType === 'worker' ? 'Cloudflare Worker' : 'Cloudflare Pages'],
+                ['فرع الإنتاج', dash(selectedProj?.productionBranch ?? '')],
+                ['مستودع الكود', selectedProj?.repoName ? <span dir="ltr">{selectedProj.repoName}</span> : dash(repoUrl)],
+              ])}
+            </ReviewCard>
             <ReviewCard title="الهوية والتواصل">
               {kv([
                 ['الاسم', dash(name)],
@@ -413,14 +523,12 @@ export default function NewTenantPage() {
                 ['نوع العزل', isolation === 'siloed' ? 'معزول (مشروع خاص)' : 'مشترك'],
               ])}
             </ReviewCard>
-            <ReviewCard title="البنية والنشر">
+            <ReviewCard title="البنية — Supabase">
               {kv([
                 ['مشروع Supabase', <span dir="ltr">{dash(projectRef)}</span>],
                 ['رابط المشروع', <span dir="ltr">{dash(projectUrl)}</span>],
                 ['المستودع', <span dir="ltr">{dash(repoUrl)}</span>],
                 ['المزوّد', <span dir="ltr">{dash(provider)}</span>],
-                ['نشر Cloudflare', <>{deployType === 'worker' ? 'Worker' : 'Pages'}{deployProject.trim() ? <> · <span dir="ltr">{deployProject}</span></> : ' · <span className="faint">بدون اسم مشروع (زر الإيقاف لن يعمل بعد)</span>'}</>],
-                ['رابط الموقع', <span dir="ltr">{dash(deployUrl)}</span>],
               ])}
             </ReviewCard>
           </>
