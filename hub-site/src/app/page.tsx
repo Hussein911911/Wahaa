@@ -1,16 +1,19 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   Activity, Banknote, Check, ChevronLeft, CircleAlert, KeyRound, Pause,
-  Play, RefreshCw, ShieldCheck, TriangleAlert, UserPlus, Users, Zap,
+  Play, RefreshCw, ShieldCheck, Store, TriangleAlert, UserPlus, Users, Wallet, Zap,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { callProjectApi } from '@/lib/actions';
-import { daysLeft, fmtDate, fmtDateTime, fmtIQD, monthStartISO } from '@/lib/format';
-import { planLabels, subOf, type CentralEvent, type Tenant } from '@/lib/types';
-import { Avatar, DaysPill, EmptyState, PageHead, StageBadge, TimelineItem } from '@/components/ui';
+import { daysLeft, fmtCompactIQD, fmtDate, fmtDateTime, fmtIQD, revenueByMonth } from '@/lib/format';
+import { planLabels, siteTypeLabels, subOf, type CentralEvent, type Tenant } from '@/lib/types';
+import {
+  Avatar, BarChart, DaysPill, DonutChart, EmptyState, HBarChart, InfoNote,
+  KpiCard, PageHead, StageBadge, TimelineItem,
+} from '@/components/ui';
 
 interface Kpis {
   total: number;
@@ -20,9 +23,22 @@ interface Kpis {
   monthPayments: number;
 }
 
+const SITE_COLORS: Record<string, string> = {
+  restaurant: '#34d399',
+  store: '#fbbf24',
+  website: '#60a5fa',
+  other: '#a78bfa',
+};
+const PLAN_COLORS: Record<string, string> = {
+  basic: '#60a5fa',
+  standard: '#34d399',
+  premium: '#d9b26a',
+};
+
 export default function DashboardPage() {
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [events, setEvents] = useState<CentralEvent[]>([]);
+  const [monthly, setMonthly] = useState<{ label: string; title: string; value: number; count: number }[]>([]);
   const [kpis, setKpis] = useState<Kpis>({ total: 0, active: 0, warned: 0, blocked: 0, monthPayments: 0 });
   const [autoPause, setAutoPause] = useState(false);
   const [tokenReady, setTokenReady] = useState<boolean | null>(null);
@@ -31,37 +47,45 @@ export default function DashboardPage() {
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     const db = supabase();
+    const now = new Date();
+    const since6 = new Date(now.getFullYear(), now.getMonth() - 5, 1).toISOString();
     const [tRes, eRes, pRes, sRes, tokRes] = await Promise.all([
       db.from('tenants').select('*, subscriptions(*)').order('created_at', { ascending: false }),
       db.from('central_events').select('*, tenants(name, slug)').order('created_at', { ascending: false }).limit(10),
-      db.from('payment_transactions').select('amount').gte('paid_at', monthStartISO()),
+      db.from('payment_transactions').select('amount, paid_at').gte('paid_at', since6),
       db.from('platform_settings').select('value').eq('key', 'auto_pause').maybeSingle(),
       fetch('/api/project').then((r) => r.json()).catch(() => null),
     ]);
     const list = (tRes.data ?? []) as unknown as Tenant[];
     setTenants(list);
     setEvents((eRes.data ?? []) as unknown as CentralEvent[]);
-    const monthTotal = ((pRes.data ?? []) as { amount: number }[]).reduce((sum, p) => sum + Number(p.amount), 0);
+    const series = revenueByMonth((pRes.data ?? []) as { amount: number; paid_at: string }[], 6);
+    setMonthly(series);
     setKpis({
       total: list.length,
       active: list.filter((t) => t.stage === 'active').length,
       warned: list.filter((t) => t.stage === 'warn_7d' || t.stage === 'warn_3d').length,
       blocked: list.filter((t) => t.stage === 'blocked').length,
-      monthPayments: monthTotal,
+      monthPayments: series[series.length - 1]?.value ?? 0,
     });
     const v = sRes.data?.value;
     setAutoPause(v === true || v === 'true');
     setTokenReady(Boolean(tokRes?.ready));
     setCfReady(Boolean(tokRes?.cloudflareReady));
+    setLastUpdated(new Date());
     setLoading(false);
   }, []);
 
   useEffect(() => {
     void load();
+    // بيانات حية: تحديث صامت كل دقيقة بدون إعادة تحميل الصفحة
+    const t = setInterval(() => void load(true), 60_000);
+    return () => clearInterval(t);
   }, [load]);
 
   async function toggleAutoPause(next: boolean) {
@@ -133,52 +157,118 @@ export default function DashboardPage() {
       return da - db2;
     });
 
+  const total6 = monthly.reduce((s, m) => s + m.value, 0);
+  const bestMonth = monthly.reduce<{ label: string; value: number } | null>((best, m) =>
+    !best || m.value > best.value ? { label: m.title, value: m.value } : best, null);
+
+  const stageDonut = useMemo(() => [
+    { label: 'نشط', value: tenants.filter((t) => t.stage === 'active').length, color: '#34d399', hint: 'اشتراكه ساري والموقع يعمل' },
+    { label: 'تحذير أول', value: tenants.filter((t) => t.stage === 'warn_7d').length, color: '#fbbf24', hint: 'باقي ٧ أيام أو أقل على الانتهاء' },
+    { label: 'تحذير 3 أيام', value: tenants.filter((t) => t.stage === 'warn_3d').length, color: '#fb923c', hint: 'باقي ٣ أيام أو أقل — عاجل' },
+    { label: 'مسدود', value: tenants.filter((t) => t.stage === 'blocked').length, color: '#f87171', hint: 'انتهى اشتراكه ولم يجدّد' },
+  ], [tenants]);
+
+  const siteBars = useMemo(() => ['restaurant', 'store', 'website', 'other'].map((k) => ({
+    label: siteTypeLabels[k] ?? k,
+    value: tenants.filter((t) => t.site_type === k).length,
+    color: SITE_COLORS[k],
+  })), [tenants]);
+
+  const planBars = useMemo(() => (Object.entries(planLabels) as [string, string][]).map(([k, l]) => ({
+    label: l,
+    value: tenants.filter((t) => subOf(t)?.plan === k).length,
+    color: PLAN_COLORS[k],
+    hint: k,
+  })), [tenants]);
+
   return (
     <>
       <PageHead
         title="لوحة القيادة"
-        desc={<>نظرة شاملة على زبائن واحة واشتراكاتهم — <span className="gold" style={{ fontWeight: 700 }}>{todayArabic}</span></>}
+        desc={<>صورة المنصة كاملة بنظرة وحدة: زبائنك، فلوسك، ومنو يحتاج متابعة — <span className="gold" style={{ fontWeight: 700 }}>{todayArabic}</span></>}
       >
+        <button className="btn" disabled={loading} onClick={() => void load(true)} title="جلب آخر البيانات من قاعدة البيانات الآن">
+          <RefreshCw size={16} className={loading ? 'rotating' : undefined} /> تحديث البيانات
+        </button>
         <Link className="btn btn-primary" href="/new"><UserPlus /> زبون جديد</Link>
       </PageHead>
+
+      <p className="small faint" style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: -8, marginBottom: 14 }}>
+        <span className="live-dot" /> بيانات حية — تتحدث تلقائياً كل دقيقة
+        {lastUpdated ? <>· آخر تحديث {fmtDateTime(lastUpdated.toISOString())}</> : null}
+      </p>
 
       {msg ? <p className="notice"><Check /><span>{msg}</span></p> : null}
       {err ? <p className="notice error"><CircleAlert /><span>{err}</span></p> : null}
       {loading ? <p className="muted">جارٍ تحميل بيانات المنصة…</p> : null}
 
       <div className="kpis">
-        <div className="kpi-card">
-          <span className="kpi-ic green"><Users /></span>
-          <div>
-            <div className="kpi-num">{kpis.total}</div>
-            <div className="kpi-label">إجمالي الزبائن</div>
-            <div className="kpi-sub">{kpis.active} منهم نشطون الآن</div>
+        <KpiCard icon={Users} tone="green" value={kpis.total} label="إجمالي الزبائن" sub={`${kpis.active} منهم نشطون الآن`} />
+        <KpiCard icon={Banknote} tone="gold" value={kpis.monthPayments} format={(n) => fmtIQD(Math.round(n))} label="مدفوعات هذا الشهر" sub="دينار عراقي" />
+        <KpiCard icon={TriangleAlert} tone="red" value={kpis.warned + kpis.blocked} label="يحتاجون متابعة" hint={`${kpis.warned} تحذير · ${kpis.blocked} مسدود`} />
+        <KpiCard icon={ShieldCheck} tone="sky" value={kpis.active} label="اشتراكات نشطة" sub="مواقعهم تعمل بشكل طبيعي" />
+      </div>
+
+      {/* ── الجارتات ── */}
+      <div className="charts-grid">
+        <section className="card rise">
+          <div className="card-head">
+            <div>
+              <h2><Banknote style={{ color: 'var(--gold)' }} /> حركة الدفعات — آخر ٦ أشهر</h2>
+              <p className="sub">كل عمود = مجموع مبالغ دفعات هذاك الشهر. العمود الأخير هو الشهر الحالي.</p>
+            </div>
           </div>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-ic gold"><Banknote /></span>
-          <div>
-            <div className="kpi-num" style={{ fontSize: 20 }}>{fmtIQD(kpis.monthPayments)}</div>
-            <div className="kpi-label">مدفوعات هذا الشهر</div>
-            <div className="kpi-sub">دينار عراقي</div>
+          <BarChart
+            data={monthly.map((m) => ({
+              label: m.label,
+              value: m.value,
+              title: `${m.title}: ${fmtIQD(m.value)} (${m.count} دفعة)`,
+            }))}
+            formatValue={(v) => fmtCompactIQD(v)}
+            emptyText="لا دفعات مسجلة بآخر ٦ أشهر — ستظهر هنا أعمدة الأشهر فور تسجيل أول دفعة من ملف أي زبون."
+          />
+          <p className="chart-foot">
+            مجموع آخر ٦ أشهر: <b style={{ color: 'var(--green)' }}>{fmtIQD(total6)}</b>
+            {bestMonth && bestMonth.value > 0 ? <> · أعلى شهر: {bestMonth.label} ({fmtIQD(bestMonth.value)})</> : null}
+          </p>
+        </section>
+
+        <section className="card rise" style={{ animationDelay: '90ms' }}>
+          <div className="card-head">
+            <div>
+              <h2><Users /> الزبائن حسب مرحلة الاشتراك</h2>
+              <p className="sub">المرحلة تتحدد تلقائياً بدورة الفوترة حسب الأيام الباقية على انتهاء الاشتراك.</p>
+            </div>
           </div>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-ic red"><TriangleAlert /></span>
-          <div>
-            <div className="kpi-num">{kpis.warned + kpis.blocked}</div>
-            <div className="kpi-label">يحتاجون متابعة</div>
-            <div className="kpi-sub">{kpis.warned} تحذير · {kpis.blocked} مسدود</div>
+          <DonutChart
+            data={stageDonut}
+            centerTop={String(tenants.length)}
+            centerBottom="زبون بالمجموع"
+          />
+          <p className="chart-foot">ركّز على الأحمر والبرتقالي أولاً — هذوله بالصفحة أدناه بقسم «تحتاج متابعة».</p>
+        </section>
+
+        <section className="card rise" style={{ animationDelay: '140ms' }}>
+          <div className="card-head">
+            <div>
+              <h2><Store /> الزبائن حسب نوع الموقع</h2>
+              <p className="sub">شنو نوع شغل كل زبون؟ مطعم، متجر، موقع عام…</p>
+            </div>
           </div>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-ic sky"><ShieldCheck /></span>
-          <div>
-            <div className="kpi-num">{kpis.active}</div>
-            <div className="kpi-label">اشتراكات نشطة</div>
-            <div className="kpi-sub">مواقعهم تعمل بشكل طبيعي</div>
+          <HBarChart data={siteBars} />
+          <p className="chart-foot">النسبة بجانب كل عدد توضح حصة كل نوع من إجمالي زبائنك.</p>
+        </section>
+
+        <section className="card rise" style={{ animationDelay: '190ms' }}>
+          <div className="card-head">
+            <div>
+              <h2><Wallet /> الزبائن حسب فئة الاشتراك</h2>
+              <p className="sub">الفئة اللي اخترتها لكل زبون عند إضافته (أساسية / معيارية / مميزة).</p>
+            </div>
           </div>
-        </div>
+          <HBarChart data={planBars} />
+          <p className="chart-foot">تغيّر الفئة لأي زبون من تبويب «تعديل البيانات» بملفه.</p>
+        </section>
       </div>
 
       <div className="grid-main-side">
@@ -187,7 +277,7 @@ export default function DashboardPage() {
             <div className="card-head">
               <div>
                 <h2><TriangleAlert style={{ color: 'var(--gold)' }} /> تحتاج متابعة</h2>
-                <p className="sub">زبائن في مرحلة تحذير أو مسدودون — رتّبتهم من الأقرب للانتهاء</p>
+                <p className="sub">زبائن في مرحلة تحذير أو مسدودون — رتّبتهم من الأقرب للانتهاء. اضغط اسم الزبون لتسجيل دفعته.</p>
               </div>
               {needsAttention.length > 0 ? <span className="badge b-blocked">{needsAttention.length}</span> : null}
             </div>
@@ -222,7 +312,7 @@ export default function DashboardPage() {
             <div className="card-head">
               <div>
                 <h2><Users /> كل الزبائن</h2>
-                <p className="sub">اضغط اسم الزبون لفتح ملفه الكامل</p>
+                <p className="sub">اضغط اسم الزبون لفتح ملفه الكامل (بياناته، دفعاته، وبنية موقعه).</p>
               </div>
               <Link href="/tenants" className="small" style={{ fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 2 }}>
                 إدارة الزبائن <ChevronLeft size={15} />
@@ -308,6 +398,12 @@ export default function DashboardPage() {
               </div>
             </div>
 
+            <InfoNote title="كيف يعمل إيقاف الزبون الممتنع عن الدفع؟" tone="gold">
+              الإيقاف الأساسي من <b>كلودفلير</b>: يُطفئ واجهة الموقع عن الزوار (تظهر صفحة «موقوف مؤقتاً»)
+              وتبقى داتابيس الزبون سليمة بالكامل — حتى لما يدفع، يرجع الموقع بنفس اللحظة.
+              إيقاف الداتابيس الفيزيائي من سوبابيس خيار إضافي ثانوي للمشاريع المعزولة فقط.
+            </InfoNote>
+
             <div className="auto-row">
               <span className="auto-ic" style={{ color: 'var(--red)' }}><Pause /></span>
               <div className="auto-body">
@@ -329,7 +425,7 @@ export default function DashboardPage() {
             <div className="card-head">
               <div>
                 <h2><Activity /> النشاط الأخير</h2>
-                <p className="sub">آخر ما حدث بالمنصة</p>
+                <p className="sub">آخر ما حدث بالمنصة — إنشاءات، دفعات، إيقافات</p>
               </div>
               <Link href="/events" className="small" style={{ fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 2 }}>
                 كل الأحداث <ChevronLeft size={15} />
@@ -343,7 +439,7 @@ export default function DashboardPage() {
               </div>
             )}
             <p className="small faint" style={{ marginTop: 12, marginBottom: 0 }}>
-              آخر تحديث للنشاط: {fmtDateTime(new Date().toISOString())}
+              آخر جلب للبيانات: {lastUpdated ? fmtDateTime(lastUpdated.toISOString()) : '—'}
             </p>
           </section>
         </div>

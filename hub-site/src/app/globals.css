@@ -518,3 +518,139 @@ tbody tr:hover td { background: rgba(255, 255, 255, 0.02); }
 .auth-form { display: grid; gap: 13px; text-align: start; }
 .auth-form .field > span.lbl { display: flex; align-items: center; gap: 7px; }
 .auth-form .field > span.lbl svg { width: 15px; height: 15px; color: var(--gold); }
+
+/* ─── حركات دخول ونمو ─── */
+@keyframes wahaaFadeUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes wahaaBarGrow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes wahaaFillGrow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes wahaaPulseGlow { 0%, 100% { box-shadow: var(--glow); } 50% { box-shadow: 0 8px 30px -6px rgba(16, 185, 129, 0.9); } }
+@keyframes wahaaLivePulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+.rise { animation: wahaaFadeUp 0.55s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.rotating { animation: wahaaSpin 0.9s linear infinite; }
+.progress-fill { transform-origin: right; animation: wahaaFillGrow 0.9s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.step-item.current .step-ic { animation: wahaaPulseGlow 2.2s ease-in-out infinite; }
+.live-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--green); box-shadow: 0 0 10px rgba(52, 211, 153, 0.9); flex: none; animation: wahaaLivePulse 1.8s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .rise, .bar-fill, .donut-seg, .progress-fill, .step-item.current .step-ic, .live-dot { animation: none !important; }
+  .hbar-fill { transition: none !important; }
+}
+
+/* ─── صندوق شرح ─── */
+.info-note {
+  display: flex; gap: 11px; align-items: flex-start;
+  padding: 13px 15px; border-radius: 14px; margin-bottom: 16px;
+  font-size: 13.5px; line-height: 1.75;
+  background: var(--surface2); border: 1px solid var(--line2); color: var(--muted);
+}
+.info-note svg { width: 18px; height: 18px; flex: none; margin-top: 3px; }
+.info-note b { color: var(--text); display: block; margin-bottom: 2px; }
+.info-note.gold { background: rgba(217, 178, 106, 0.09); border-color: rgba(217, 178, 106, 0.4); }
+.info-note.gold svg { color: var(--gold); }
+.info-note.green { background: rgba(52, 211, 153, 0.09); border-color: rgba(52, 211, 153, 0.4); }
+.info-note.green svg { color: var(--green); }
+.info-note.red { background: rgba(248, 113, 113, 0.09); border-color: rgba(248, 113, 113, 0.4); }
+.info-note.red svg { color: var(--red); }
+.info-note.info { background: rgba(96, 165, 250, 0.09); border-color: rgba(96, 165, 250, 0.4); }
+.info-note.info svg { color: var(--sky); }
+
+/* ─── شبكة الجارتات ─── */
+.charts-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-bottom: 18px; align-items: stretch; }
+.charts-grid .card { margin-bottom: 0; height: 100%; }
+@media (max-width: 980px) { .charts-grid { grid-template-columns: 1fr; } }
+.chart-foot { font-size: 12.5px; color: var(--faint); margin-top: 12px; }
+
+/* ─── جارت الأعمدة ─── */
+.bar-chart {
+  display: flex; align-items: stretch; gap: 10px; padding: 14px 6px 2px;
+  background:
+    linear-gradient(180deg, transparent 24%, rgba(188, 230, 198, 0.07) 24%, rgba(188, 230, 198, 0.07) 25%, transparent 25%, transparent 49%, rgba(188, 230, 198, 0.07) 49%, rgba(188, 230, 198, 0.07) 50%, transparent 50%, transparent 74%, rgba(188, 230, 198, 0.07) 74%, rgba(188, 230, 198, 0.07) 75%, transparent 75%);
+  border-bottom: 1px solid var(--line2);
+}
+.bar-col { flex: 1; min-width: 0; display: grid; grid-template-rows: 20px 1fr 22px; justify-items: center; align-items: end; }
+.bar-val { font-size: 11.5px; font-weight: 800; color: var(--muted); white-space: nowrap; }
+.bar-track { width: 100%; height: 100%; display: flex; align-items: flex-end; justify-content: center; }
+.bar-fill {
+  width: min(46px, 72%); border-radius: 9px 9px 3px 3px; min-height: 4px;
+  background: linear-gradient(180deg, var(--green), rgba(16, 185, 129, 0.55));
+  box-shadow: 0 6px 16px -6px rgba(16, 185, 129, 0.6);
+  transform-origin: bottom; animation: wahaaBarGrow 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition: filter 0.15s ease;
+}
+.bar-fill:hover { filter: brightness(1.2); }
+.bar-lbl { font-size: 12px; color: var(--faint); font-weight: 700; white-space: nowrap; padding-top: 5px; }
+.chart-empty {
+  display: flex; align-items: center; justify-content: center; text-align: center;
+  border: 1.5px dashed var(--line2); border-radius: 14px; padding: 20px;
+  background: rgba(255, 255, 255, 0.012);
+}
+
+/* ─── الجارت الدائري ─── */
+.donut-wrap { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; }
+.donut-box { position: relative; flex: none; margin-inline: auto; }
+.donut-svg { animation: wahaaFadeUp 0.6s ease both; }
+.donut-seg { animation: wahaaFadeUp 0.7s ease both; transition: opacity 0.15s ease; }
+.donut-seg:hover { opacity: 0.75; }
+.donut-center {
+  position: absolute; inset: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; pointer-events: none; text-align: center;
+}
+.donut-center b { font-size: 26px; font-weight: 800; line-height: 1.2; }
+.donut-center span { font-size: 12px; color: var(--faint); }
+.legend-list { flex: 1; min-width: 210px; display: grid; gap: 9px; }
+.legend-row { display: flex; align-items: center; gap: 10px; font-size: 13.5px; }
+.legend-dot { width: 11px; height: 11px; border-radius: 4px; flex: none; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35); }
+.legend-lbl { flex: 1; min-width: 0; font-weight: 700; color: var(--muted); }
+.legend-hint { display: block; font-size: 11.5px; font-weight: 500; color: var(--faint); }
+.legend-val { font-weight: 800; white-space: nowrap; }
+
+/* ─── الأشرطة الأفقية ─── */
+.hbar-list { display: grid; gap: 13px; }
+.hbar-row { display: flex; align-items: center; gap: 12px; font-size: 13.5px; }
+.hbar-lbl { width: 118px; flex: none; font-weight: 700; color: var(--muted); line-height: 1.5; }
+.hbar-hint { display: block; font-size: 11px; font-weight: 500; color: var(--faint); }
+.hbar-track { flex: 1; height: 11px; border-radius: 99px; background: var(--surface3); overflow: hidden; }
+.hbar-fill {
+  display: block; height: 100%; border-radius: 99px; min-width: 4px;
+  background: linear-gradient(90deg, var(--teal), var(--green2));
+  transition: width 1s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.hbar-val { width: 118px; flex: none; font-weight: 800; text-align: end; white-space: nowrap; }
+@media (max-width: 560px) {
+  .hbar-lbl { width: 92px; }
+  .hbar-val { width: 96px; }
+}
+
+/* ─── إحصائيات مصغرة برأس ملف الزبون ─── */
+.mini-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-top: 16px; }
+.mini-stat {
+  background: var(--surface2); border: 1px solid var(--line); border-radius: 15px; padding: 13px 16px;
+}
+.mini-stat .ms-num { font-size: 19px; font-weight: 800; line-height: 1.3; }
+.mini-stat .ms-lbl { font-size: 12.5px; color: var(--faint); font-weight: 700; }
+
+/* ─── مخطط تدفق (زائر ← كلودفلير ← داتابيس) ─── */
+.flow-row { display: flex; align-items: stretch; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+.flow-box {
+  flex: 1; min-width: 170px; text-align: center;
+  background: var(--surface2); border: 1px solid var(--line2); border-radius: 16px; padding: 16px 12px;
+}
+.flow-box svg { width: 26px; height: 26px; margin-bottom: 6px; }
+.flow-box b { display: block; font-size: 14.5px; margin-bottom: 3px; }
+.flow-box span { font-size: 12.5px; color: var(--faint); line-height: 1.65; display: block; }
+.flow-box.stop-here { border-color: rgba(248, 113, 113, 0.55); background: linear-gradient(180deg, rgba(248, 113, 113, 0.1), transparent 55%), var(--surface2); }
+.flow-box.stop-here svg { color: var(--red); }
+.flow-box.safe svg { color: var(--green); }
+.flow-arrow { display: flex; align-items: center; color: var(--gold); flex: none; }
+.flow-arrow svg { width: 22px; height: 22px; }
+
+/* ─── قائمة جانبية: وصف صغير تحت كل رابط ─── */
+.side-nav a .nav-txt { display: grid; line-height: 1.35; }
+.side-nav a .nav-desc { font-size: 11px; font-weight: 500; color: var(--faint); }
+.side-nav a.active .nav-desc { color: rgba(234, 255, 243, 0.75); }
+
+/* ─── قائمة تحقق المراجعة بالمعالج ─── */
+.check-list { display: grid; gap: 9px; margin: 0; padding: 0; list-style: none; font-size: 14px; }
+.check-list li { display: flex; gap: 10px; align-items: flex-start; }
+.check-list svg { width: 18px; height: 18px; flex: none; margin-top: 4px; }
+.check-list .ok { color: var(--green); }
+.check-list .warn { color: var(--warn); }

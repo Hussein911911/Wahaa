@@ -1,9 +1,9 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import {
-  Activity, Banknote, Cloud, CloudOff, OctagonX, Pause, PencilLine, Play,
+  Activity, Banknote, Cloud, CloudOff, Info, OctagonX, Pause, PencilLine, Play,
   RefreshCw, ShieldCheck, TriangleAlert, UserPlus, X,
   type LucideIcon,
 } from 'lucide-react';
@@ -235,4 +235,305 @@ export function siteTypeIcon(t: string | null | undefined): LucideIcon {
     case 'website': return Globe;
     default: return LayoutGrid;
   }
+}
+
+/* ─── رقم متحرك: يعدّ من القيمة السابقة للجديدة بحركة ناعمة ─── */
+export function AnimatedNumber({
+  value,
+  format = (n) => Math.round(n).toLocaleString('en-US'),
+  duration = 900,
+}: {
+  value: number;
+  format?: (n: number) => string;
+  duration?: number;
+}) {
+  const [display, setDisplay] = useState(0);
+  const prev = useRef(0);
+  const raf = useRef<number | null>(null);
+
+  useEffect(() => {
+    const from = prev.current;
+    const to = value;
+    if (from === to) {
+      setDisplay(to);
+      return;
+    }
+    const start = performance.now();
+    const tick = (t: number) => {
+      const p = Math.min(1, (t - start) / duration);
+      const eased = 1 - Math.pow(1 - p, 3);
+      setDisplay(from + (to - from) * eased);
+      if (p < 1) {
+        raf.current = requestAnimationFrame(tick);
+      } else {
+        prev.current = to;
+      }
+    };
+    raf.current = requestAnimationFrame(tick);
+    return () => {
+      if (raf.current) cancelAnimationFrame(raf.current);
+      prev.current = to;
+    };
+  }, [value, duration]);
+
+  return <>{format(display)}</>;
+}
+
+/* ─── بطاقة رقم رئيسية بعدّاد متحرك ─── */
+export function KpiCard({
+  icon: Icon,
+  tone = 'green',
+  value,
+  format,
+  label,
+  sub,
+  hint,
+}: {
+  icon: LucideIcon;
+  tone?: 'green' | 'gold' | 'red' | 'sky';
+  value: number;
+  format?: (n: number) => string;
+  label: string;
+  sub?: string;
+  hint?: string;
+}) {
+  return (
+    <div className="kpi-card rise">
+      <span className={`kpi-ic ${tone}`}><Icon /></span>
+      <div>
+        <div className="kpi-num">
+          <AnimatedNumber value={value} format={format} />
+        </div>
+        <div className="kpi-label">{label}</div>
+        {sub ? <div className="kpi-sub">{sub}</div> : null}
+        {hint ? <div className="kpi-sub" style={{ color: 'var(--gold)' }}>{hint}</div> : null}
+      </div>
+    </div>
+  );
+}
+
+/* ─── صندوق شرح: يوضح معنى قسم أو خطوة بلغة بسيطة ─── */
+export function InfoNote({
+  title,
+  children,
+  tone = 'gold',
+}: {
+  title?: string;
+  children: ReactNode;
+  tone?: 'gold' | 'green' | 'red' | 'info';
+}) {
+  return (
+    <div className={`info-note ${tone}`}>
+      <Info />
+      <div>
+        {title ? <b>{title}</b> : null}
+        <div>{children}</div>
+      </div>
+    </div>
+  );
+}
+
+/* ─── شريط تقدّم الفترة فقط (بلا نص) — لبطاقات الزبائن ─── */
+export function PeriodBar({ start, end }: { start?: string | null; end?: string | null }) {
+  if (!start || !end) return null;
+  const s = new Date(start).getTime();
+  const e = new Date(end).getTime();
+  if (!Number.isFinite(s) || !Number.isFinite(e) || e <= s) return null;
+  const pct = Math.min(100, Math.max(0, ((Date.now() - s) / (e - s)) * 100));
+  const left = daysLeft(end) ?? 0;
+  const tone = left <= 3 ? 'danger' : left <= 7 ? 'warn' : '';
+  return (
+    <div className="progress" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100} title={`تقدّم فترة الاشتراك ${Math.round(pct)}٪`}>
+      <div className={`progress-fill ${tone}`} style={{ width: `${pct}%` }} />
+    </div>
+  );
+}
+
+/* ─── جارت أعمدة عمودية (أشهر / أيام) ─── */
+export interface BarPoint {
+  label: string;
+  value: number;
+  title?: string;
+  color?: string;
+}
+
+export function BarChart({
+  data,
+  formatValue = (v) => Math.round(v).toLocaleString('en-US'),
+  emptyText = 'لا بيانات بعد بهذه الفترة',
+  height = 168,
+}: {
+  data: BarPoint[];
+  formatValue?: (v: number) => string;
+  emptyText?: string;
+  height?: number;
+}) {
+  const max = Math.max(0, ...data.map((d) => d.value));
+  if (data.length === 0 || max === 0) {
+    return (
+      <div className="chart-empty" style={{ minHeight: height }}>
+        <p className="muted" style={{ margin: 0 }}>{emptyText}</p>
+      </div>
+    );
+  }
+  return (
+    <div className="bar-chart" style={{ height }} role="img" aria-label="مخطط أعمدة">
+      {data.map((d, i) => {
+        const pct = Math.max(3, (d.value / max) * 100);
+        return (
+          <div className="bar-col" key={`${d.label}-${i}`}>
+            <span className="bar-val">{formatValue(d.value)}</span>
+            <div className="bar-track">
+              <div
+                className="bar-fill"
+                title={d.title ?? `${d.label}: ${formatValue(d.value)}`}
+                style={{
+                  height: `${pct}%`,
+                  animationDelay: `${i * 80}ms`,
+                  ...(d.color ? { background: `linear-gradient(180deg, ${d.color}, ${d.color}99)` } : {}),
+                }}
+              />
+            </div>
+            <span className="bar-lbl">{d.label}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/* ─── جارت دائري (توزيع نسب) ─── */
+export interface DonutSlice {
+  label: string;
+  value: number;
+  color: string;
+  hint?: string;
+}
+
+export function DonutChart({
+  data,
+  centerTop,
+  centerBottom,
+  formatValue = (v) => Math.round(v).toLocaleString('en-US'),
+}: {
+  data: DonutSlice[];
+  centerTop: string;
+  centerBottom?: string;
+  formatValue?: (v: number) => string;
+}) {
+  const total = data.reduce((s, d) => s + Math.max(0, d.value), 0);
+  const size = 168;
+  const r = 80;
+  const C = 2 * Math.PI * r;
+  let acc = 0;
+  const segments = data
+    .filter((d) => d.value > 0)
+    .map((d) => {
+      const frac = total > 0 ? d.value / total : 0;
+      const seg = { ...d, frac, start: acc };
+      acc += frac;
+      return seg;
+    });
+
+  return (
+    <div className="donut-wrap">
+      <div className="donut-box" style={{ width: size, height: size }}>
+        <svg viewBox="0 0 200 200" width={size} height={size} className="donut-svg" role="img" aria-label="مخطط دائري">
+          <circle cx="100" cy="100" r={r} fill="none" stroke="var(--surface3)" strokeWidth="26" />
+          {segments.map((s, i) => (
+            <circle
+              key={`${s.label}-${i}`}
+              cx="100"
+              cy="100"
+              r={r}
+              fill="none"
+              stroke={s.color}
+              strokeWidth="26"
+              strokeDasharray={`${Math.max(0, s.frac * C - 3)} ${C}`}
+              strokeDashoffset={-s.start * C}
+              transform="rotate(-90 100 100)"
+              style={{ animationDelay: `${i * 120}ms` }}
+              className="donut-seg"
+            >
+              <title>{`${s.label}: ${formatValue(s.value)}`}</title>
+            </circle>
+          ))}
+        </svg>
+        <div className="donut-center">
+          <b>{centerTop}</b>
+          {centerBottom ? <span>{centerBottom}</span> : null}
+        </div>
+      </div>
+      <div className="legend-list">
+        {data.map((d, i) => {
+          const pct = total > 0 ? Math.round((Math.max(0, d.value) / total) * 100) : 0;
+          return (
+            <div className="legend-row" key={`${d.label}-${i}`}>
+              <span className="legend-dot" style={{ background: d.color }} />
+              <span className="legend-lbl">
+                {d.label}
+                {d.hint ? <span className="legend-hint">{d.hint}</span> : null}
+              </span>
+              <span className="legend-val">
+                {formatValue(d.value)} <span className="faint">({pct}٪)</span>
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/* ─── أشرطة أفقية مصنّفة (حسب النوع / الفئة / الطريقة) ─── */
+export interface HBarPoint {
+  label: string;
+  value: number;
+  color?: string;
+  hint?: string;
+}
+
+export function HBarChart({
+  data,
+  formatValue = (v) => Math.round(v).toLocaleString('en-US'),
+}: {
+  data: HBarPoint[];
+  formatValue?: (v: number) => string;
+}) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    const t = requestAnimationFrame(() => setMounted(true));
+    return () => cancelAnimationFrame(t);
+  }, []);
+  const max = Math.max(1, ...data.map((d) => d.value));
+  const total = data.reduce((s, d) => s + Math.max(0, d.value), 0);
+  return (
+    <div className="hbar-list">
+      {data.map((d, i) => {
+        const pct = (Math.max(0, d.value) / max) * 100;
+        const share = total > 0 ? Math.round((Math.max(0, d.value) / total) * 100) : 0;
+        return (
+          <div className="hbar-row" key={`${d.label}-${i}`}>
+            <span className="hbar-lbl">
+              {d.label}
+              {d.hint ? <span className="hbar-hint">{d.hint}</span> : null}
+            </span>
+            <span className="hbar-track">
+              <span
+                className="hbar-fill"
+                style={{
+                  width: mounted ? `${pct}%` : '0%',
+                  transitionDelay: `${i * 90}ms`,
+                  ...(d.color ? { background: `linear-gradient(90deg, ${d.color}cc, ${d.color})` } : {}),
+                }}
+              />
+            </span>
+            <span className="hbar-val">
+              {formatValue(d.value)} <span className="faint">({share}٪)</span>
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
 }

@@ -2,12 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { CalendarClock, ChevronLeft, CircleAlert, Lock, Phone, Search, SearchX, Unlock, UserPlus, Users } from 'lucide-react';
+import { CalendarClock, ChevronLeft, CircleAlert, Lock, OctagonX, Phone, Search, SearchX, ShieldCheck, TriangleAlert, Unlock, UserPlus, Users } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { setTenantBlocked } from '@/lib/actions';
 import { fmtDate } from '@/lib/format';
 import { planLabels, siteTypeLabels, stageLabels, subOf, type Stage, type Tenant } from '@/lib/types';
-import { Avatar, ConfirmModal, DaysPill, EmptyState, PageHead, siteTypeIcon, StageBadge } from '@/components/ui';
+import { Avatar, ConfirmModal, DaysPill, EmptyState, KpiCard, PageHead, PeriodBar, siteTypeIcon, StageBadge } from '@/components/ui';
 
 const STAGES: Stage[] = ['active', 'warn_7d', 'warn_3d', 'blocked'];
 
@@ -81,6 +81,19 @@ export default function TenantsPage() {
       </PageHead>
 
       {err ? <p className="notice error"><CircleAlert /><span>{err}</span></p> : null}
+
+      <div className="kpis">
+        <KpiCard icon={Users} tone="green" value={tenants.length} label="إجمالي الزبائن" sub="بهاي القائمة كلها" />
+        <KpiCard icon={ShieldCheck} tone="sky" value={stageCounts.active ?? 0} label="نشطون" sub="اشتراكهم ساري والموقع يعمل" />
+        <KpiCard icon={TriangleAlert} tone="gold" value={(stageCounts.warn_7d ?? 0) + (stageCounts.warn_3d ?? 0)} label="بمرحلة تحذير" sub="ينتهي اشتراكهم خلال ٧ أيام أو أقل" />
+        <KpiCard icon={OctagonX} tone="red" value={stageCounts.blocked ?? 0} label="مسدودون" sub="انتهى اشتراكهم ولم يجدّدوا" />
+      </div>
+
+      <p className="small faint" style={{ marginBottom: 14 }}>
+        معنى المراحل: <b style={{ color: '#5eeab0' }}>نشط</b> = اشتراكه ساري · <b style={{ color: '#fcd34d' }}>تحذير أول</b> = باقي ٧ أيام أو أقل ·
+        {' '}<b style={{ color: '#fdba74' }}>تحذير 3 أيام</b> = باقي ٣ أيام أو أقل · <b style={{ color: '#fca5a5' }}>مسدود</b> = انتهى ولم يجدّد.
+        الشريط الملون ببطاقة كل زبون = شگدّ مشى من فترة اشتراكه الحالية.
+      </p>
 
       <div className="filters-bar">
         <div className="search-box">
@@ -158,6 +171,16 @@ export default function TenantsPage() {
                   <span className="mi"><CalendarClock /> {sub ? `ينتهي ${fmtDate(sub.current_period_end)}` : '—'}</span>
                 </div>
 
+                {sub ? (
+                  <div>
+                    <div className="row between flush" style={{ marginBottom: 6 }}>
+                      <span className="small faint">تقدّم فترة الاشتراك</span>
+                      <DaysPill iso={sub.current_period_end} emptyText="بدون اشتراك" />
+                    </div>
+                    <PeriodBar start={sub.current_period_start} end={sub.current_period_end} />
+                  </div>
+                ) : null}
+
                 <div className="tc-status">
                   <span className="st-dot">
                     <i style={deployOff ? { background: 'var(--red2)' } : undefined} />
@@ -167,7 +190,7 @@ export default function TenantsPage() {
                     <i style={projOff ? { background: 'var(--red2)' } : undefined} />
                     الداتابيس: {projOff ? 'متوقفة' : 'تعمل'}
                   </span>
-                  <DaysPill iso={sub?.current_period_end} emptyText="بدون اشتراك" />
+                  {!sub ? <DaysPill iso={null} emptyText="بدون اشتراك" /> : null}
                 </div>
 
                 <div className="tc-actions">
@@ -178,6 +201,7 @@ export default function TenantsPage() {
                     className={`btn btn-sm ${t.stage === 'blocked' ? '' : 'btn-danger'}`}
                     disabled={busyId === t.id}
                     onClick={() => setPending(t)}
+                    title={t.stage === 'blocked' ? 'إرجاع اشتراكه لمرحلة نشط' : 'تعليم اشتراكه كمسدود بالهب (إداري فقط — لإطفاء الموقع استخدم زر إيقاف الواجهة بملفه)'}
                   >
                     {busyId === t.id ? <span className="spin" /> : t.stage === 'blocked' ? <Unlock size={15} /> : <Lock size={15} />}
                     {t.stage === 'blocked' ? 'تفعيل فوري' : 'سدّ فوري'}

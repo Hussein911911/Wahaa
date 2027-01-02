@@ -39,11 +39,11 @@ function useBellCount(isAdmin: boolean): number {
 }
 
 const NAV = [
-  { label: 'لوحة القيادة', href: '/', Icon: LayoutDashboard },
-  { label: 'الزبائن', href: '/tenants', Icon: Users },
-  { label: 'زبون جديد', href: '/new', Icon: UserPlus },
-  { label: 'الدفعات', href: '/payments', Icon: Wallet },
-  { label: 'الأحداث', href: '/events', Icon: Activity },
+  { label: 'لوحة القيادة', href: '/', Icon: LayoutDashboard, desc: 'نظرة شاملة وجارتات المنصة' },
+  { label: 'الزبائن', href: '/tenants', Icon: Users, desc: 'كل مواقع الزبائن وإدارتها' },
+  { label: 'زبون جديد', href: '/new', Icon: UserPlus, desc: 'معالج من ٤ خطوات' },
+  { label: 'الدفعات', href: '/payments', Icon: Wallet, desc: 'الفلوس والإيصالات' },
+  { label: 'الأحداث', href: '/events', Icon: Activity, desc: 'سجل كل ما حدث' },
 ];
 
 function isNavActive(pathname: string, href: string): boolean {
@@ -145,10 +145,13 @@ export default function Shell({ children }: { children: ReactNode }) {
         </Link>
         <div className="side-label">التنقل الرئيسي</div>
         <nav className="side-nav">
-          {NAV.map(({ label, href, Icon }) => (
-            <Link key={href} href={href} className={isNavActive(pathname, href) ? 'active' : undefined}>
+          {NAV.map(({ label, href, Icon, desc }) => (
+            <Link key={href} href={href} className={isNavActive(pathname, href) ? 'active' : undefined} title={desc}>
               <Icon />
-              {label}
+              <span className="nav-txt">
+                <span>{label}</span>
+                <span className="nav-desc">{desc}</span>
+              </span>
             </Link>
           ))}
         </nav>
@@ -256,6 +259,7 @@ function AuthBlock() {
               placeholder="admin@example.com"
               autoComplete="email"
             />
+            <span className="hint">إيميل حساب مدير منصة واحة فقط.</span>
           </div>
           <div className="field">
             <span className="lbl"><Lock /> كلمة المرور</span>
@@ -268,6 +272,7 @@ function AuthBlock() {
               placeholder="••••••••"
               autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
             />
+            <span className="hint">كلمة مرور حساب المدير — الحسابات العادية ما تكدر تفتح اللوحة.</span>
           </div>
           <button className="btn btn-primary btn-lg btn-block" disabled={busy}>
             {busy ? <><span className="spin" /> جارٍ العمل…</> : mode === 'register' ? 'إنشاء الحساب' : 'دخول إلى اللوحة'}
