@@ -74,10 +74,20 @@ export function subOf(t: Tenant): Subscription | null {
 }
 
 export const stageLabels: Record<Stage, string> = {
-  active: 'نشط',
-  warn_7d: 'تحذير أول',
-  warn_3d: 'تحذير 3 أيام',
-  blocked: 'مسدود',
+  active: 'فعّال',
+  warn_7d: 'ينتهي خلال ٧ أيام',
+  warn_3d: 'ينتهي خلال ٣ أيام',
+  blocked: 'موقوف لعدم التجديد',
+};
+
+/** حالة الاشتراك (subscriptions.status) — تسميات احترافية موحّدة. */
+export const subStatusLabels: Record<string, string> = {
+  active: 'فعّال',
+  blocked: 'موقوف',
+  paused: 'متوقف مؤقتاً',
+  past_due: 'متأخر عن السداد',
+  canceled: 'ملغي',
+  trialing: 'تجريبي',
 };
 
 export const planLabels: Record<Plan, string> = {

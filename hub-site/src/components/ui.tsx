@@ -75,17 +75,17 @@ export function StageBadge({ stage }: { stage: Stage | string }) {
 
 export function DeployBadge({ status }: { status: 'live' | 'stopped' | string | null | undefined }) {
   return status === 'stopped' ? (
-    <span className="badge b-blocked"><span className="dot" />الواجهة موقوفة</span>
+    <span className="badge b-blocked"><span className="dot" />الموقع متوقف للصيانة</span>
   ) : (
-    <span className="badge b-active"><span className="dot" />الواجهة تعمل</span>
+    <span className="badge b-active"><span className="dot" />الموقع يعمل</span>
   );
 }
 
 export function ProjectBadge({ status }: { status: 'running' | 'paused' | string | null | undefined }) {
   return status === 'paused' ? (
-    <span className="badge b-paused"><span className="dot" />الداتابيس متوقفة</span>
+    <span className="badge b-paused"><span className="dot" />قاعدة البيانات متوقفة</span>
   ) : (
-    <span className="badge b-active"><span className="dot" />الداتابيس تعمل</span>
+    <span className="badge b-active"><span className="dot" />قاعدة البيانات تعمل</span>
   );
 }
 
@@ -97,7 +97,7 @@ export function DaysPill({ iso, emptyText = 'بدون اشتراك' }: { iso?: s
   if (left > 3) return <span className="days-pill warn">باقي {left} أيام</span>;
   if (left > 0) return <span className="days-pill danger">باقي {left} {left === 1 ? 'يوم' : 'أيام'} — عاجل</span>;
   if (left === 0) return <span className="days-pill over">ينتهي اليوم</span>;
-  return <span className="days-pill over">منتهٍ منذ {Math.abs(left)} يوم</span>;
+  return <span className="days-pill over">منتهي منذ {Math.abs(left)} يوم</span>;
 }
 
 /* ─── شريط تقدّم الفترة ─── */
@@ -131,16 +131,16 @@ const EVENT_META: Record<string, EventMeta> = {
   tenant_created: { label: 'إنشاء زبون', Icon: UserPlus, tone: 'green' },
   payment_recorded: { label: 'تسجيل دفعة', Icon: Banknote, tone: 'green' },
   renewed: { label: 'تجديد اشتراك', Icon: RefreshCw, tone: 'teal' },
-  blocked: { label: 'سدّ زبون', Icon: OctagonX, tone: 'red' },
-  unblocked: { label: 'تفعيل زبون', Icon: ShieldCheck, tone: 'green' },
+  blocked: { label: 'إيقاف اشتراك', Icon: OctagonX, tone: 'red' },
+  unblocked: { label: 'إعادة تفعيل اشتراك', Icon: ShieldCheck, tone: 'green' },
   warn_7d: { label: 'تنبيه قبل ٧ أيام', Icon: TriangleAlert, tone: 'amber' },
   warn_3d: { label: 'تنبيه قبل ٣ أيام', Icon: TriangleAlert, tone: 'orange' },
-  project_paused: { label: 'إيقاف داتابيس', Icon: Pause, tone: 'violet' },
-  project_restored: { label: 'استعادة داتابيس', Icon: Play, tone: 'green' },
-  deploy_stopped: { label: 'إيقاف واجهة', Icon: CloudOff, tone: 'orange' },
-  deploy_restored: { label: 'استعادة واجهة', Icon: Cloud, tone: 'green' },
+  project_paused: { label: 'إيقاف قاعدة البيانات', Icon: Pause, tone: 'violet' },
+  project_restored: { label: 'استعادة قاعدة البيانات', Icon: Play, tone: 'green' },
+  deploy_stopped: { label: 'إيقاف الموقع', Icon: CloudOff, tone: 'orange' },
+  deploy_restored: { label: 'إعادة تشغيل الموقع', Icon: Cloud, tone: 'green' },
   tenant_updated: { label: 'تعديل بيانات', Icon: PencilLine, tone: '' },
-  billing_cycle: { label: 'دورة فوترة', Icon: CalendarClock, tone: 'sky' },
+  billing_cycle: { label: 'فحص التجديد اليومي', Icon: CalendarClock, tone: 'sky' },
   auto_pause_run: { label: 'فحص إيقاف تلقائي', Icon: Zap, tone: 'amber' },
   cloudflare_linked: { label: 'ربط كلودفلير', Icon: Cloud, tone: 'green' },
 };

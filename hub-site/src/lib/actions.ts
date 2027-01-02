@@ -1,7 +1,7 @@
 import { supabase, accessToken } from './supabase';
 import type { Tenant } from './types';
 
-/** سدّ / تفعيل زبون: مرحلة + حالة الاشتراك + حدث مركزي. */
+/** إيقاف / إعادة تفعيل اشتراك: مرحلة + حالة الاشتراك + حدث مركزي. */
 export async function setTenantBlocked(tenant: Tenant, blocked: boolean): Promise<void> {
   const db = supabase();
   const { error: tErr } = await db
@@ -20,8 +20,8 @@ export async function setTenantBlocked(tenant: Tenant, blocked: boolean): Promis
     tenant_id: tenant.id,
     type: blocked ? 'blocked' : 'unblocked',
     message: blocked
-      ? `تم سدّ الزبون ${tenant.name} (${tenant.slug}) يدوياً من اللوحة`
-      : `تم تفعيل الزبون ${tenant.name} (${tenant.slug}) يدوياً من اللوحة`,
+      ? `تم إيقاف اشتراك الزبون ${tenant.name} (${tenant.slug}) يدوياً من اللوحة`
+      : `تم إعادة تفعيل اشتراك الزبون ${tenant.name} (${tenant.slug}) يدوياً من اللوحة`,
     details: { slug: tenant.slug, manual: true },
   });
   if (eErr) throw eErr;

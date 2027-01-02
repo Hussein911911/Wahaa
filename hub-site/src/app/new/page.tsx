@@ -220,8 +220,8 @@ export default function NewTenantPage() {
     {
       ok: deployProject.trim() !== '',
       text: deployProject.trim() !== ''
-        ? `مشروع Cloudflare مضبوط (${deployProject.trim()}) — زر «إيقاف الواجهة» رح يشتغل لهذا الزبون.`
-        : 'تنبيه: بدون مشروع Cloudflare مختار، زر «إيقاف الواجهة» ما رح يشتغل — تكدر تختاره لاحقاً من «تعديل البيانات» بملف الزبون.',
+        ? `مشروع Cloudflare مضبوط (${deployProject.trim()}) — زر «إيقاف الموقع» رح يشتغل لهذا الزبون.`
+        : 'تنبيه: بدون مشروع Cloudflare مختار، زر «إيقاف الموقع» ما رح يشتغل — تكدر تختاره لاحقاً من «تعديل البيانات» بملف الزبون.',
     },
     {
       ok: name.trim() !== '' && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug.trim()) && ownerEmail.trim() !== '' && ownerPhone.trim() !== '',
@@ -344,7 +344,7 @@ export default function NewTenantPage() {
                       ['فرع الإنتاج', dash(selectedProj.productionBranch ?? '')],
                       ['مستودع الكود', selectedProj.repoName ? <span dir="ltr">{selectedProj.repoName}</span> : dash('')],
                       ['آخر نشر', selectedProj.latestStatus ? `${selectedProj.latestStatus}${selectedProj.latestAt ? ` · ${fmtDate(selectedProj.latestAt)}` : ''}` : dash('')],
-                      ['جاهزية الإيقاف', <span style={{ color: 'var(--green)', fontWeight: 800 }}>مضبوط — زر «إيقاف الواجهة» رح يعمل لهذا الزبون</span>],
+                      ['جاهزية الإيقاف', <span style={{ color: 'var(--green)', fontWeight: 800 }}>مضبوط — زر «إيقاف الموقع» رح يعمل لهذا الزبون</span>],
                     ])}
                   </section>
                 ) : (
@@ -445,7 +445,7 @@ export default function NewTenantPage() {
                   <option value="premium">مميزة</option>
                 </select>
               </F>
-              <F label="مدة الاشتراك الأولى" hint="تُحسب من تاريخ اليوم. دورة الفوترة تنبّهك قبل الانتهاء بأسبوع وبثلاثة أيام.">
+              <F label="مدة الاشتراك الأولى" hint="تُحسب من تاريخ اليوم. فحص التجديد اليومي تنبّهك قبل الانتهاء بأسبوع وبثلاثة أيام.">
                 <select value={months} onChange={(e) => setMonths(Number(e.target.value))}>
                   {[1, 3, 6, 12].map((m) => (
                     <option key={m} value={m}>{m} {m === 1 ? 'شهر' : 'أشهر'}</option>

@@ -110,7 +110,7 @@ export default function DashboardPage() {
       setAutoPause(!next);
       setErr(error.message);
     } else {
-      setMsg(next ? 'فُعّل الإيقاف التلقائي: بعد كل دورة فوترة سيُوقف داتابيس المشاريع المسدودة المعزولة.' : 'أُوقف الإيقاف التلقائي.');
+      setMsg(next ? 'فُعّل الإيقاف التلقائي: بعد كل فحص التجديد اليومي سيُوقف قاعدة بيانات المشاريع الموقوفة المعزولة.' : 'أُوقف الإيقاف التلقائي.');
     }
   }
 
@@ -150,7 +150,7 @@ export default function DashboardPage() {
         const stopped = res.stopped ?? [];
         const failed = res.failed ?? [];
         setMsg(
-          `فحص الإيقاف التلقائي اكتمل: أُوقفت ${stopped.length} واجهة${stopped.length ? ` (${stopped.join('، ')})` : ''}` +
+          `فحص الإيقاف التلقائي اكتمل: أُوقف ${stopped.length} موقع${stopped.length ? ` (${stopped.join('، ')})` : ''}` +
             `${failed.length ? ` — فشل ${failed.length}: ${failed.map((f) => f.slug ?? '?').join('، ')}` : ''}` +
             `${res.billingWarning ? ` — ملاحظة: ${res.billingWarning}` : ''}`,
         );
@@ -174,17 +174,17 @@ export default function DashboardPage() {
       await supabase().from('central_events').insert({
         tenant_id: null,
         type: 'billing_cycle',
-        message: `شُغّلت دورة الفوترة يدوياً — مُعالجون ${s.processed ?? 0}، سدّ ${s.blocked ?? 0}`,
+        message: `شُغّل فحص التجديد اليومي يدوياً — عُولج ${s.processed ?? 0}، أُوقف ${s.blocked ?? 0}`,
         details: { processed: s.processed ?? 0, warn_7d: s.warn_7d ?? 0, warn_3d: s.warn_3d ?? 0, blocked: s.blocked ?? 0 },
       });
-      let text = `اكتملت دورة الفوترة — مُعالجون: ${s.processed ?? 0}، تحذير أول: ${s.warn_7d ?? 0}، تحذير 3 أيام: ${s.warn_3d ?? 0}، سدّ: ${s.blocked ?? 0}.`;
+      let text = `اكتمل فحص التجديد اليومي — عُولج: ${s.processed ?? 0}، ينتهي خلال ٧ أيام: ${s.warn_7d ?? 0}، ينتهي خلال ٣ أيام: ${s.warn_3d ?? 0}، أُوقف: ${s.blocked ?? 0}.`;
       if (autoPause) {
         text += ` الإيقاف التلقائي مفعّل: ${await pauseBlockedNow()}`;
       }
       setMsg(text);
       await load();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'فشلت دورة الفوترة');
+      setErr(e instanceof Error ? e.message : 'فشل فحص التجديد اليومي');
     } finally {
       setBusy(false);
     }
@@ -224,7 +224,7 @@ export default function DashboardPage() {
       };
       section(
         'الزبائن',
-        ['الاسم', 'الرابط', 'نوع الموقع', 'الهاتف', 'الإيميل', 'المرحلة', 'حالة الواجهة', 'مشروع كلودفلير', 'رابط الموقع'],
+        ['الاسم', 'الرابط', 'نوع الموقع', 'الهاتف', 'الإيميل', 'مرحلة الاشتراك', 'حالة الموقع', 'مشروع كلودفلير', 'رابط الموقع'],
         tenants.map((t) => [
           t.name, t.slug, siteTypeLabels[t.site_type] ?? t.site_type, t.owner_phone ?? '', t.owner_email ?? '',
           stageLabels[t.stage] ?? t.stage, t.deploy_status ?? 'live', t.deploy_project ?? '', t.deploy_url ?? '',
@@ -278,7 +278,7 @@ export default function DashboardPage() {
       if (res.ok) {
         setCfTokenInput('');
         const n = res.projectsCount ?? 0;
-        setMsg(`حُفظ ربط كلودفلير ونجح اختبار الاتصال — بحسابك ${n} مشروع Pages${n >= 100 ? ' أو أكثر' : ''}، وزر «إيقاف الواجهة» صار جاهزاً للعمل.`);
+        setMsg(`حُفظ ربط كلودفلير ونجح اختبار الاتصال — بحسابك ${n} مشروع Pages${n >= 100 ? ' أو أكثر' : ''}، وزر «إيقاف الموقع» صار جاهزاً للعمل.`);
         await load(true);
       } else {
         setErr(res.error ?? 'تعذّر حفظ ربط كلودفلير.');
@@ -310,10 +310,10 @@ export default function DashboardPage() {
     !best || m.value > best.value ? { label: m.title, value: m.value } : best, null);
 
   const stageDonut = useMemo(() => [
-    { label: 'نشط', value: tenants.filter((t) => t.stage === 'active').length, color: '#34d399', hint: 'اشتراكه ساري والموقع يعمل' },
-    { label: 'تحذير أول', value: tenants.filter((t) => t.stage === 'warn_7d').length, color: '#fbbf24', hint: 'باقي ٧ أيام أو أقل على الانتهاء' },
-    { label: 'تحذير 3 أيام', value: tenants.filter((t) => t.stage === 'warn_3d').length, color: '#fb923c', hint: 'باقي ٣ أيام أو أقل — عاجل' },
-    { label: 'مسدود', value: tenants.filter((t) => t.stage === 'blocked').length, color: '#f87171', hint: 'انتهى اشتراكه ولم يجدّد' },
+    { label: 'فعّال', value: tenants.filter((t) => t.stage === 'active').length, color: '#34d399', hint: 'اشتراكه ساري والموقع يعمل' },
+    { label: 'ينتهي خلال ٧ أيام', value: tenants.filter((t) => t.stage === 'warn_7d').length, color: '#fbbf24', hint: 'باقي ٧ أيام أو أقل على الانتهاء' },
+    { label: 'ينتهي خلال ٣ أيام', value: tenants.filter((t) => t.stage === 'warn_3d').length, color: '#fb923c', hint: 'باقي ٣ أيام أو أقل — عاجل' },
+    { label: 'موقوف لعدم التجديد', value: tenants.filter((t) => t.stage === 'blocked').length, color: '#f87171', hint: 'انتهى اشتراكه ولم يُجدّد' },
   ], [tenants]);
 
   const siteBars = useMemo(() => ['restaurant', 'store', 'website', 'other'].map((k) => ({
@@ -359,10 +359,10 @@ export default function DashboardPage() {
       <section className="card dash-summary">
         <div className="dash-summary-head">ملخص اليوم</div>
         <p className="dash-summary-text">
-          لديك <b>{kpis.active}</b> زبون نشط من أصل <b>{kpis.total}</b>،
-          و<b style={{ color: kpis.warned ? 'var(--warn)' : undefined }}>{kpis.warned}</b> اشتراك ينتهي خلال أيام،
-          و<b style={{ color: kpis.blocked ? '#f87171' : undefined }}>{kpis.blocked}</b> مسدود،
-          و<b>{tenants.filter((t) => t.deploy_status === 'stopped').length}</b> واجهة موقوفة للصيانة.
+          لديك <b>{kpis.active}</b> باشتراك فعّال من أصل <b>{kpis.total}</b> زبون،
+          و<b style={{ color: kpis.warned ? 'var(--warn)' : undefined }}>{kpis.warned}</b> اشتراك يستحق التجديد خلال أيام،
+          و<b style={{ color: kpis.blocked ? '#f87171' : undefined }}>{kpis.blocked}</b> موقوف لعدم التجديد،
+          و<b>{tenants.filter((t) => t.deploy_status === 'stopped').length}</b> موقع متوقف للصيانة.
           مدفوعات هذا الشهر: <b className="gold">{fmtIQD(kpis.monthPayments)}</b> د.ع.
         </p>
         <div className="dash-summary-links">
@@ -440,7 +440,7 @@ export default function DashboardPage() {
           <div className="card-head">
             <div>
               <h2><Users /> الزبائن حسب مرحلة الاشتراك</h2>
-              <p className="sub">المرحلة تتحدد تلقائياً بدورة الفوترة حسب الأيام الباقية على انتهاء الاشتراك.</p>
+              <p className="sub">المرحلة تتحدد تلقائياً بفحص التجديد اليومي حسب الأيام الباقية على انتهاء الاشتراك.</p>
             </div>
           </div>
           <DonutChart
@@ -475,10 +475,10 @@ export default function DashboardPage() {
       </div>
 
       <div className="kpis">
-        <KpiCard icon={Users} tone="green" value={kpis.total} label="إجمالي الزبائن" sub={`${kpis.active} منهم نشطون الآن`} />
+        <KpiCard icon={Users} tone="green" value={kpis.total} label="إجمالي الزبائن" sub={`${kpis.active} منهم باشتراك فعّال الآن`} />
         <KpiCard icon={Banknote} tone="gold" value={kpis.monthPayments} format={(n) => fmtIQD(Math.round(n))} label="مدفوعات هذا الشهر" sub="دينار عراقي" />
-        <KpiCard icon={TriangleAlert} tone="red" value={kpis.warned + kpis.blocked} label="يحتاجون متابعة" hint={`${kpis.warned} تحذير · ${kpis.blocked} مسدود`} />
-        <KpiCard icon={ShieldCheck} tone="sky" value={kpis.active} label="اشتراكات نشطة" sub="مواقعهم تعمل بشكل طبيعي" />
+        <KpiCard icon={TriangleAlert} tone="red" value={kpis.warned + kpis.blocked} label="يحتاجون متابعة" hint={`${kpis.warned} يستحق التجديد · ${kpis.blocked} موقوف`} />
+        <KpiCard icon={ShieldCheck} tone="sky" value={kpis.active} label="اشتراكات فعّالة" sub="سارية ومواقعهم تعمل بشكل طبيعي" />
       </div>
 
       <div className="grid-main-side">
@@ -487,7 +487,7 @@ export default function DashboardPage() {
             <div className="card-head">
               <div>
                 <h2><TriangleAlert style={{ color: 'var(--gold)' }} /> تحتاج متابعة</h2>
-                <p className="sub">زبائن في مرحلة تحذير أو مسدودون — رتّبتهم من الأقرب للانتهاء. اضغط اسم الزبون لتسجيل دفعته.</p>
+                <p className="sub">زبائن يستحقون التجديد أو موقوفون — مرتّبين من الأقرب إلى الانتهاء. اضغط اسم الزبون لتسجيل دفعته.</p>
               </div>
               {needsAttention.length > 0 ? <span className="badge b-blocked">{needsAttention.length}</span> : null}
             </div>
@@ -560,21 +560,21 @@ export default function DashboardPage() {
             <div className="card-head">
               <div>
                 <h2><Zap /> أتمتة المنصة</h2>
-                <p className="sub">دورة الفوترة والإيقاف التلقائي — بلا ما تنسى زبون</p>
+                <p className="sub">فحص التجديد اليومي والإيقاف التلقائي — بلا ما تنسى زبون</p>
               </div>
             </div>
 
             <div className="auto-row">
               <span className="auto-ic"><RefreshCw /></span>
               <div className="auto-body">
-                <b>دورة الفوترة اليومية</b>
+                <b>فحص التجديد اليومي</b>
                 <p>
                   تفحص كل اشتراك حسب تاريخ انتهائه: تنبيه عند باقي ٧ أيام، تنبيه قوي عند باقي ٣،
-                  وسدّ تلقائي عند الانتهاء. المجدولة تشتغل وحدها يومياً ٣ الفجر بتوقيت بغداد — وتكدر تشغّلها يدوياً بأي وقت.
+                  وإيقاف تلقائي للاشتراك عند الانتهاء. المجدولة تشتغل وحدها يومياً ٣ الفجر بتوقيت بغداد — ويمكنك تشغيلها يدوياً في أي وقت.
                 </p>
                 <div className="row flush" style={{ marginTop: 9 }}>
                   <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => void runCycle()}>
-                    {busy ? <><span className="spin" /> جارٍ التشغيل…</> : <><Play /> تشغيل الدورة الآن</>}
+                    {busy ? <><span className="spin" /> جارٍ التشغيل…</> : <><Play /> تشغيل الفحص الآن</>}
                   </button>
                 </div>
               </div>
@@ -586,7 +586,7 @@ export default function DashboardPage() {
                 <b>الإيقاف التلقائي عند انتهاء الاشتراك</b>
                 <p>
                   إذا انتهى اشتراك زبون وما جدّد، يتوقف موقعه المنشور على كلودفلير تلقائياً بعد فترة السماح،
-                  وتُوقف معاه داتابيس المشاريع المعزولة. الفحص يشتغل يومياً ٣ الفجر بتوقيت بغداد.
+                  وتُوقف معاه قاعدة بيانات المشاريع المعزولة. الفحص يشتغل يومياً ٣ الفجر بتوقيت بغداد.
                 </p>
                 <div className="row flush" style={{ marginTop: 9, alignItems: 'center' }}>
                   <label className="small muted" htmlFor="auto-grace">فترة السماح (أيام بعد الانتهاء)</label>
@@ -610,14 +610,14 @@ export default function DashboardPage() {
             <div className="auto-row">
               <span className="auto-ic"><KeyRound /></span>
               <div className="auto-body">
-                <b>ربط كلودفلير (لإيقاف الواجهة)</b>
+                <b>ربط كلودفلير (لإيقاف الموقع)</b>
                 <p style={{ marginBottom: 8 }}>
-                  عبّي هذني الحقلين مرة وحدة من هنا — بعدها كل زر إيقاف واجهة بالهب يشتغل مباشرة،
+                  عبّي هذني الحقلين مرة وحدة من هنا — بعدها كل زر إيقاف الموقع بالهب يشتغل مباشرة،
                   وتختار مشروع الزبون من قائمة حقيقية بدل الكتابة اليدوية.
                 </p>
                 <p className={`status-line ${cfReady ? 'ok' : 'bad'}`} style={{ marginBottom: 10 }}>
                   <span className="dot" />
-                  {cfReady === null ? 'ربط كلودفلير: جارٍ الفحص…' : cfReady ? 'ربط كلودفلير: جاهز — إيقاف الواجهة يعمل' : 'ربط كلودفلير: غير مكتمل — أكمل الحقلين بالأسفل'}
+                  {cfReady === null ? 'ربط كلودفلير: جارٍ الفحص…' : cfReady ? 'ربط كلودفلير: جاهز — إيقاف الموقع يعمل' : 'ربط كلودفلير: غير مكتمل — أكمل الحقلين بالأسفل'}
                 </p>
                 <form onSubmit={saveCfSettings} style={{ display: 'grid', gap: 10 }}>
                   <label className="field">
@@ -653,22 +653,22 @@ export default function DashboardPage() {
             </div>
 
             <InfoNote title="كيف يعمل إيقاف الزبون الممتنع عن الدفع؟" tone="gold">
-              الإيقاف الأساسي من <b>كلودفلير</b>: يُطفئ واجهة الموقع عن الزوار (تظهر صفحة «تم الإيقاف لأغراض الصيانة»)
-              وتبقى داتابيس الزبون سليمة بالكامل — حتى لما يدفع، يرجع الموقع بنفس اللحظة.
-              إيقاف الداتابيس الفيزيائي من سوبابيس خيار إضافي ثانوي للمشاريع المعزولة فقط.
+              الإيقاف الأساسي من <b>كلودفلير</b>: يوقف الموقع فعلياً عن الزوار (تظهر صفحة «تم الإيقاف لأغراض الصيانة»)
+              وتبقى قاعدة بيانات الزبون سليمة بالكامل — حتى لما يدفع، يرجع الموقع بنفس اللحظة.
+              إيقاف قاعدة البيانات الفيزيائي من سوبابيس خيار إضافي ثانوي للمشاريع المعزولة فقط.
             </InfoNote>
 
             <div className="auto-row">
               <span className="auto-ic" style={{ color: 'var(--red)' }}><Pause /></span>
               <div className="auto-body">
-                <b>إيقاف فوري للمشاريع المسدودة</b>
+                <b>إيقاف فوري لقواعد بيانات المشاريع الموقوفة</b>
                 <p>
-                  يوقف <b>داتابيس</b> مشاريع الزبائن المسدودين المعزولين دفعة وحدة.
-                  أما إيقاف <b>واجهة</b> زبون واحد بدون لمس داتابيزه، فمن زر «إيقاف الواجهة» داخل ملف الزبون نفسه.
+                  يوقف <b>قاعدة بيانات</b> مشاريع الزبائن الموقوفين المعزولين دفعة وحدة.
+                  أما إيقاف <b>موقع</b> زبون واحد دون مساس بقاعدة بياناته، فمن زر «إيقاف الموقع» داخل ملف الزبون نفسه.
                 </p>
                 <div className="row flush" style={{ marginTop: 9 }}>
                   <button className="btn btn-danger btn-sm" disabled={busy} onClick={() => void pauseNow()}>
-                    <Pause /> أوقف مشاريع المسدودين الآن
+                    <Pause /> أوقف قواعد بيانات الموقوفين الآن
                   </button>
                 </div>
               </div>

@@ -155,9 +155,9 @@ async function resolveCfConfig(db: ReturnType<typeof hubClientWithUserToken>): P
   return { token, accountId, ready: Boolean(token && accountId), tokenSource, accountSource };
 }
 
-/* مرشحات إعدادات كلودفلير مرتبة للقراءة: البيئة أولاً ثم الداتابيس ثم الخليط.
+/* مرشحات إعدادات كلودفلير مرتبة للقراءة: البيئة أولاً ثم قاعدة البيانات ثم الخليط.
  * الضروري لعمليات القراءة فقط (مثل جلب المشاريع): إن كان توكن الـ Runtime قديماً
- * أو مرفوضاً وكان بالداتابيس توكن آخر مُختبر عبر cf_save، نجرّب الثاني بدل الفشل. */
+ * أو مرفوضاً وكان بقاعدة البيانات توكن آخر مُختبر عبر cf_save، نجرّب الثاني بدل الفشل. */
 interface CfCandidate {
   token: string;
   accountId: string;
@@ -206,7 +206,7 @@ function cfProjectUrl(p: { name?: string; subdomain?: string; domains?: string[]
 
 // ─── Cloudflare: إيقاف/استعادة نشر الواجهة (Pages) ──────────────────────────
 // يوقف الواجهة المنشورة بصفحة توقف (Worker داخل مشروع Pages نفسه) دون لمس
-// داتابيس الزبون، ويعطّل النشر التلقائي من Git حتى لا يعيد الدفع إحياء الموقع،
+// قاعدة بيانات الزبون، ويعطّل النشر التلقائي من Git حتى لا يعيد الدفع إحياء الموقع،
 // ثم يستعيد آخر نشر ناجح عبر Rollback عند التفعيل.
 
 type CfResultInfo = {
@@ -326,13 +326,13 @@ async function deployStop(db: ReturnType<typeof hubClientWithUserToken>, t: NonN
   const cf = await resolveCfConfig(db);
   if (!cf.ready) {
     return NextResponse.json(
-      { ok: false, error: 'تعذّر إيقاف الواجهة: ربط كلودفلير غير مكتمل — أكمل رقم الحساب والتوكن من قسم «ربط كلودفلير» بلوحة القيادة. لم يُغيَّر شيء.' },
+      { ok: false, error: 'تعذّر إيقاف الموقع: ربط كلودفلير غير مكتمل — أكمل رقم الحساب والتوكن من قسم «ربط كلودفلير» بلوحة القيادة. لم يُغيَّر شيء.' },
       { status: 503 },
     );
   }
   if ((t.deploy_type ?? 'pages') !== 'pages') {
     return NextResponse.json(
-      { ok: false, error: 'إيقاف الواجهة حالياً مدعوم لمشاريع Cloudflare Pages فقط — هذا الزبون مضبوط كنوع نشر آخر.' },
+      { ok: false, error: 'إيقاف الموقع حالياً مدعوم لمشاريع Cloudflare Pages فقط — هذا الزبون مضبوط كنوع نشر آخر.' },
       { status: 400 },
     );
   }
@@ -379,7 +379,7 @@ async function deployStop(db: ReturnType<typeof hubClientWithUserToken>, t: NonN
     await db.from('central_events').insert({
       tenant_id: t.id,
       type: 'deploy_stopped',
-      message: `أُوقفت واجهة الزبون ${t.name} (${t.slug}) المنشورة على Cloudflare (مشروع ${project})`,
+      message: `أُوقف موقع الزبون ${t.name} (${t.slug}) المنشور على Cloudflare (مشروع ${project})`,
       details: { slug: t.slug, project, last_good_deployment: lastGood?.id ?? null, placeholder_deployment: created.id },
     });
     return NextResponse.json({ ok: true, slug: t.slug, project, placeholder_deployment: created.id });
@@ -388,7 +388,7 @@ async function deployStop(db: ReturnType<typeof hubClientWithUserToken>, t: NonN
       await setAutoProdDeploy(project, true, cf.token, cf.accountId).catch(() => undefined);
     }
     return NextResponse.json(
-      { ok: false, error: e instanceof Error ? e.message : 'فشل إيقاف الواجهة عبر Cloudflare API.' },
+      { ok: false, error: e instanceof Error ? e.message : 'فشل إيقاف الموقع عبر Cloudflare API.' },
       { status: 502 },
     );
   }
@@ -398,7 +398,7 @@ async function deployResume(db: ReturnType<typeof hubClientWithUserToken>, t: No
   const cf = await resolveCfConfig(db);
   if (!cf.ready) {
     return NextResponse.json(
-      { ok: false, error: 'تعذّر تفعيل الواجهة: ربط كلودفلير غير مكتمل — أكمل رقم الحساب والتوكن من قسم «ربط كلودفلير» بلوحة القيادة. لم يُغيَّر شيء.' },
+      { ok: false, error: 'تعذّر إعادة تشغيل الموقع: ربط كلودفلير غير مكتمل — أكمل رقم الحساب والتوكن من قسم «ربط كلودفلير» بلوحة القيادة. لم يُغيَّر شيء.' },
       { status: 503 },
     );
   }
@@ -429,7 +429,7 @@ async function deployResume(db: ReturnType<typeof hubClientWithUserToken>, t: No
     await db.from('central_events').insert({
       tenant_id: t.id,
       type: 'deploy_restored',
-      message: `استُعيدت واجهة الزبون ${t.name} (${t.slug}) المنشورة على Cloudflare (مشروع ${project})`,
+      message: `أُعيد تشغيل موقع الزبون ${t.name} (${t.slug}) المنشور على Cloudflare (مشروع ${project})`,
       details: { slug: t.slug, project, restored_deployment: t.deploy_last_good_id },
     });
     return NextResponse.json({
@@ -449,7 +449,7 @@ async function deployResume(db: ReturnType<typeof hubClientWithUserToken>, t: No
 /* ─── الإيقاف التلقائي المجدول ──────────────────────────────────────────────
  * يُستدعى يومياً من مجدول خارجي (GitHub Actions) بسرّ HUB_CRON_SECRET، أو يدوياً
  * من لوحة القيادة كمدير. يوقف واجهات Pages للزبائن الذين انتهى اشتراكهم منذ أكثر
- * من فترة السماح (auto_pause_grace_days). الداتابيس تُوقف بالمسار نفسه إن توفر
+ * من فترة السماح (auto_pause_grace_days). قاعدة البيانات تُوقف بالمسار نفسه إن توفر
  * توكن الإدارة وكانت معزولة. كل تشغيل يُسجَّل بحدث auto_pause_run. */
 function serviceClient(): ReturnType<typeof hubClientWithUserToken> | null {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? '';
@@ -483,7 +483,7 @@ async function runAutoPauseDue(
     const { error: rpcErr } = await db.rpc('run_billing_cycle');
     if (rpcErr) billingWarning = rpcErr.message;
   } catch (e) {
-    billingWarning = e instanceof Error ? e.message : 'تعذّر تشغيل دورة الفوترة';
+    billingWarning = e instanceof Error ? e.message : 'تعذّر تشغيل فحص التجديد اليومي';
   }
 
   // أولاً: استعادة نوافذ الصيانة التي حان وقتها (إن طُبّقت هجرة العمود)
@@ -555,7 +555,7 @@ async function runAutoPauseDue(
           const m = await callManagementApi('pause', r.project_ref);
           if (m.ok) await markPaused(db, tenantRow, 'auto_pause_due');
         } catch {
-          /* إيقاف الواجهة تم — فشل إيقاف الداتابيس لا يلغي التقدم */
+          /* إيقاف الموقع تم — فشل إيقاف قاعدة البيانات لا يلغي التقدم */
         }
       }
     } else {
@@ -574,7 +574,7 @@ async function runAutoPauseDue(
   await db.from('central_events').insert({
     tenant_id: null,
     type: 'auto_pause_run',
-    message: `فحص الإيقاف التلقائي (${via === 'cron' ? 'مجدول' : 'يدوي'}): أُوقفت ${stopped.length} واجهة${restored.length ? ` واستُعيدت ${restored.length} من الصيانة` : ''}${failed.length ? ` وفشل ${failed.length}` : ''}${billingWarning ? ' — ملاحظة دورة الفوترة: ' + billingWarning : ''}`,
+    message: `فحص الإيقاف التلقائي (${via === 'cron' ? 'مجدول' : 'يدوي'}): أُوقف ${stopped.length} موقع${restored.length ? ` وأُعيد تشغيل ${restored.length} موقع من الصيانة` : ''}${failed.length ? ` وفشل ${failed.length}` : ''}${billingWarning ? ' — ملاحظة فحص التجديد اليومي: ' + billingWarning : ''}`,
     details: { via, grace_days: graceDays, checked: rows.length, due: due.length, stopped, failed, restored, restore_failed: restoreFailed, ...summary },
   });
 
@@ -586,8 +586,8 @@ async function runAutoPauseDue(
 }
 
 // POST { action: 'pause'|'restore', tenant_id?|slug?|project_ref? }
-// POST { action: 'pause_blocked' }  → إيقاف كل الزبائن المسدودين المعزولين دفعة واحدة
-// POST { action: 'deploy_stop'|'deploy_resume', tenant_id?|slug? } → إيقاف/استعادة واجهة Cloudflare Pages
+// POST { action: 'pause_blocked' }  → إيقاف كل الزبائن الموقوفين المعزولين دفعة واحدة
+// POST { action: 'deploy_stop'|'deploy_resume', tenant_id?|slug? } → إيقاف/إعادة تشغيل الموقع Cloudflare Pages
 export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body || typeof body.action !== 'string') {
@@ -703,7 +703,7 @@ export async function POST(request: Request) {
   }
 
   // قائمة مشاريع Pages بحساب كلودفلير — لاختيارها من واجهة الهب بدل الكتابة اليدوية
-  // قراءة بحتة: تُجرَّب مرشحات الإعدادات بالترتيب (Runtime ثم الداتابيس) حتى يظهر
+  // قراءة بحتة: تُجرَّب مرشحات الإعدادات بالترتيب (Runtime ثم قاعدة البيانات) حتى يظهر
   // المشاريع ما دام أيٌّ من المصدرين يحمل توكناً صالحاً على هذا الحساب.
   if (body.action === 'cf_projects') {
     const candidates = await cfConfigCandidates(db);
