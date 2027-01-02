@@ -10,5 +10,9 @@
   },
   "observability": {
     "enabled": true
-  }
+  },
+  "vars": {
+    "CLOUDFLARE_ACCOUNT_ID": "65f3c9602e9dfee7e3b7c8165e6aa36a"
+  },
+  "keep_vars": true
 }
