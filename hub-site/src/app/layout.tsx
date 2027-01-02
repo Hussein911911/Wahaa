@@ -25,7 +25,16 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="ar" dir="rtl">
+    <html lang="ar" dir="rtl" suppressHydrationWarning>
+      <head>
+        {/* ضبط الثيم المحفوظ قبل أول رسم — يمنع وميض التبديل */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "try{var t=localStorage.getItem('wahaa_theme');if(t==='light'){document.documentElement.dataset.theme='light';}}catch(e){}",
+          }}
+        />
+      </head>
       <body>
         <Shell>{children}</Shell>
       </body>
