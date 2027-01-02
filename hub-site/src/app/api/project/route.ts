@@ -486,6 +486,33 @@ async function runAutoPauseDue(
     billingWarning = e instanceof Error ? e.message : 'تعذّر تشغيل دورة الفوترة';
   }
 
+  // أولاً: استعادة نوافذ الصيانة التي حان وقتها (إن طُبّقت هجرة العمود)
+  const restored: string[] = [];
+  const restoreFailed: { slug?: string; error?: string }[] = [];
+  let restoreWarning: string | undefined;
+  {
+    const { data: mrows, error: merr } = await db
+      .from('tenants')
+      .select('id, slug, name, isolation, project_ref, project_status, deploy_type, deploy_project, deploy_url, deploy_status, deploy_last_good_id')
+      .eq('deploy_status', 'stopped')
+      .not('maintenance_restore_at', 'is', null)
+      .lte('maintenance_restore_at', new Date().toISOString());
+    if (merr) {
+      restoreWarning = 'الاستعادة المجدولة معطلة: طبّق هجرة migrations/20270102_maintenance_window.sql بقاعدة بيانات الهب.';
+    } else {
+      for (const r of (mrows ?? []) as unknown as NonNullable<TenantRow>[]) {
+        const rr = await deployResume(db, r);
+        const jj = (await rr.json().catch(() => ({ ok: false }))) as { ok?: boolean; already?: boolean; error?: string };
+        if (jj.ok) {
+          restored.push(r.slug);
+          await db.from('tenants').update({ maintenance_restore_at: null }).eq('id', r.id);
+        } else {
+          restoreFailed.push({ slug: r.slug, error: jj.error ?? 'فشلت الاستعادة' });
+        }
+      }
+    }
+  }
+
   const cutoff = new Date(Date.now() - graceDays * 86_400_000).toISOString();
   const { data, error } = await db
     .from('tenants')
@@ -537,16 +564,51 @@ async function runAutoPauseDue(
     }
   }
 
+  // تقرير تيليغرام اليومي (اختياري): يُرسل إن ضُبط TELEGRAM_BOT_TOKEN/CHAT_ID بالأسرار
+  let telegramSent = false;
+  let telegramWarning: string | undefined;
+  const tgToken = envValue('TELEGRAM_BOT_TOKEN').trim();
+  const tgChat = envValue('TELEGRAM_CHAT_ID').trim();
+  if (tgToken && tgChat) {
+    try {
+      const [bRes, sRes] = await Promise.all([
+        db.from('tenants').select('id', { count: 'exact', head: true }).eq('stage', 'blocked'),
+        db.from('tenants').select('id', { count: 'exact', head: true }).eq('deploy_status', 'stopped'),
+      ]);
+      const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const text = [
+        '<b>تقرير واحة اليومي</b>',
+        `فحص الإيقاف التلقائي (${via === 'cron' ? 'مجدول ٣ الفجر' : 'يدوي'}) اكتمل`,
+        `أُوقفت اليوم: <b>${stopped.length}</b>${stopped.length ? ` (${stopped.map(esc).join('، ')})` : ''}`,
+        `استُعيدت من الصيانة: <b>${restored.length}</b>${restored.length ? ` (${restored.map(esc).join('، ')})` : ''}`,
+        `فشل: <b>${failed.length + restoreFailed.length}</b>`,
+        `مسدودون الآن: <b>${bRes.count ?? 0}</b> · واجهات موقوفة الآن: <b>${sRes.count ?? 0}</b>`,
+      ].join('\n');
+      const tres = await fetch(`https://api.telegram.org/bot${tgToken}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chat_id: tgChat, text, parse_mode: 'HTML', disable_web_page_preview: true }),
+      });
+      if (!tres.ok) throw new Error('telegram send failed');
+      telegramSent = true;
+    } catch {
+      telegramWarning = 'تعذّر إرسال تقرير تيليغرام — تأكد من TELEGRAM_BOT_TOKEN/CHAT_ID.';
+    }
+  }
+
   await db.from('central_events').insert({
     tenant_id: null,
     type: 'auto_pause_run',
-    message: `فحص الإيقاف التلقائي (${via === 'cron' ? 'مجدول' : 'يدوي'}): أُوقفت ${stopped.length} واجهة${failed.length ? ` وفشل ${failed.length}` : ''}${billingWarning ? ' — ملاحظة دورة الفوترة: ' + billingWarning : ''}`,
-    details: { via, grace_days: graceDays, checked: rows.length, due: due.length, stopped, failed },
+    message: `فحص الإيقاف التلقائي (${via === 'cron' ? 'مجدول' : 'يدوي'}): أُوقفت ${stopped.length} واجهة${restored.length ? ` واستُعيدت ${restored.length} من الصيانة` : ''}${failed.length ? ` وفشل ${failed.length}` : ''}${billingWarning ? ' — ملاحظة دورة الفوترة: ' + billingWarning : ''}`,
+    details: { via, grace_days: graceDays, checked: rows.length, due: due.length, stopped, failed, restored, restore_failed: restoreFailed, telegram_sent: telegramSent },
   });
 
   return NextResponse.json({
-    ok: true, stopped, failed, checked: rows.length, due: due.length, graceDays,
+    ok: true, stopped, failed, checked: rows.length, due: due.length, graceDays, restored,
+    telegramSent,
     ...(billingWarning ? { billingWarning } : {}),
+    ...(restoreWarning ? { restoreWarning } : {}),
+    ...(telegramWarning ? { telegramWarning } : {}),
   });
 }
 

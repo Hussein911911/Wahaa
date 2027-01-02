@@ -49,6 +49,10 @@ export interface ProjectApiResult {
   due?: number;
   checked?: number;
   billingWarning?: string;
+  restored?: string[];
+  telegramSent?: boolean;
+  telegramWarning?: string;
+  restoreWarning?: string;
   cloudflareReady?: boolean;
   hasToken?: boolean;
   hasAccountId?: boolean;

@@ -1,0 +1,17 @@
+{
+  "name": "منصة واحة — لوحة الإدارة",
+  "short_name": "واحة",
+  "description": "لوحة إدارة مواقع الزبائن: اشتراكات ودفعات وإيقاف صيانة",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#07150e",
+  "theme_color": "#0b3d2e",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

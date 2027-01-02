@@ -29,11 +29,12 @@
 
 * { box-sizing: border-box; }
 
-html { scroll-behavior: smooth; }
+html { scroll-behavior: smooth; overflow-x: clip; }
 
 body {
   margin: 0;
   min-height: 100vh;
+  overflow-x: clip;
   color: var(--text);
   font-family: "Cairo Variable", "Segoe UI", Tahoma, Arial, sans-serif;
   font-size: 15.5px;
@@ -204,9 +205,22 @@ p { margin: 0 0 8px; }
 .kpi-ic.gold { background: rgba(217, 178, 106, 0.15); color: var(--gold); }
 .kpi-ic.red { background: rgba(248, 113, 113, 0.14); color: var(--red); }
 .kpi-ic.sky { background: rgba(96, 165, 250, 0.14); color: var(--sky); }
-.kpi-num { font-size: 23px; font-weight: 800; line-height: 1.25; }
+.kpi-num { font-size: 22px; font-weight: 800; line-height: 1.25; }
 .kpi-label { font-size: 13px; color: var(--muted); font-weight: 600; }
 .kpi-sub { font-size: 12px; color: var(--faint); }
+@media (max-width: 560px) {
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .kpi-card { padding: 11px 12px; gap: 10px; border-radius: 14px; }
+  .kpi-ic { width: 36px; height: 36px; border-radius: 11px; }
+  .kpi-ic svg { width: 17px; height: 17px; }
+  .kpi-num { font-size: 18px; }
+  .kpi-label { font-size: 12px; }
+  .kpi-sub { font-size: 11px; }
+  .card { padding: 16px; }
+  .search-box { min-width: 0; }
+  .filters-bar select { min-width: 0; flex: 1 1 130px; }
+  h1 { font-size: 23px; }
+}
 
 /* ─── أزرار ─── */
 .btn {
@@ -750,4 +764,36 @@ body::before {
 .side-nav a:hover svg { transform: scale(1.12); }
 @media (prefers-reduced-motion: reduce) {
   body::before, .page-wrap > *, .notice, .bell-badge, .progress-fill::after { animation: none !important; }
+}
+
+/* ─── البحث الشامل (Ctrl+K) ─── */
+.palette-overlay { position: fixed; inset: 0; z-index: 80; background: rgba(4, 10, 7, 0.72); backdrop-filter: blur(4px); display: flex; align-items: flex-start; justify-content: center; padding: 10vh 16px 16px; animation: wahaaFadeUp 0.18s ease both; }
+.palette { width: 100%; max-width: 620px; max-height: 76vh; overflow: auto; background: var(--surface); border: 1px solid var(--line2); border-radius: 18px; box-shadow: var(--shadow); padding: 14px; }
+.palette-input { position: relative; }
+.palette-input svg { position: absolute; inset-inline-start: 13px; top: 50%; transform: translateY(-50%); width: 18px; height: 18px; color: var(--faint); pointer-events: none; }
+.palette-input input { padding-inline-start: 42px; border-radius: 13px; font-size: 15px; }
+.palette-group-title { font-size: 11.5px; font-weight: 800; color: var(--faint); margin: 14px 4px 6px; letter-spacing: 0.02em; }
+.palette-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 11px; border-radius: 11px; color: var(--text); text-decoration: none; }
+.palette-item:hover, .palette-item:focus { background: var(--surface2); text-decoration: none; }
+.palette-kbd { font-size: 11px; font-weight: 700; color: var(--faint); border: 1px solid var(--line2); border-bottom-width: 2px; border-radius: 6px; padding: 1px 7px; background: var(--surface2); }
+.palette-btn { width: 100%; display: flex; align-items: center; gap: 11px; padding: 11px 13px; border-radius: 13px; color: var(--muted); font-size: 14.5px; font-weight: 600; background: transparent; border: 1px solid transparent; cursor: pointer; font-family: inherit; text-align: start; }
+.palette-btn:hover { background: var(--surface2); color: var(--text); }
+.palette-btn svg { width: 19px; height: 19px; flex: none; }
+.palette-btn .palette-kbd { margin-inline-start: auto; }
+
+/* ─── كشف حساب الزبون (شاشة وطباعة) ─── */
+.statement-sheet { max-width: 820px; margin: 0 auto; }
+.statement-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.statement-table th, .statement-table td { padding: 9px 10px; border-bottom: 1px solid var(--line); text-align: start; }
+.statement-table th { color: var(--faint); font-size: 12px; font-weight: 800; }
+.statement-table td.amount, .statement-table th.amount { text-align: end; font-weight: 800; white-space: nowrap; }
+@media print {
+  .sidebar, .mobile-topbar, .bottom-nav, .page-head, .no-print { display: none !important; }
+  .page-wrap { padding: 0 !important; max-width: none !important; }
+  body { background: #fff !important; overflow: visible !important; }
+  body::before { display: none !important; }
+  .statement-sheet { box-shadow: none !important; border: 1px solid #bbb !important; background: #fff !important; animation: none !important; }
+  .statement-sheet, .statement-sheet * { color: #111 !important; }
+  .statement-sheet .faint, .statement-sheet .muted { color: #444 !important; }
+  .statement-table th, .statement-table td { border-bottom-color: #ccc !important; }
 }

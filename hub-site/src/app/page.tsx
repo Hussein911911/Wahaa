@@ -3,13 +3,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
-  Activity, Banknote, Check, ChevronLeft, CircleAlert, KeyRound, Pause,
+  Activity, Banknote, Check, ChevronLeft, CircleAlert, Download, KeyRound, Pause,
   Play, RefreshCw, Search, ShieldCheck, Store, TriangleAlert, UserPlus, Users, Wallet, Zap,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { callProjectApi } from '@/lib/actions';
 import { daysLeft, fmtCompactIQD, fmtDate, fmtDateTime, fmtIQD, revenueByMonth } from '@/lib/format';
-import { planLabels, siteTypeLabels, subOf, type CentralEvent, type Tenant } from '@/lib/types';
+import { methodLabels, planLabels, siteTypeLabels, stageLabels, subOf, type CentralEvent, type Tenant } from '@/lib/types';
 import {
   Avatar, BarChart, DaysPill, DonutChart, EmptyState, HBarChart, InfoNote,
   KpiCard, PageHead, StageBadge, TimelineItem,
@@ -44,7 +44,7 @@ export default function DashboardPage() {
   const [autoPause, setAutoPause] = useState(false);
   const [autoGrace, setAutoGrace] = useState('0');
   const [autoBusy, setAutoBusy] = useState(false);
-  const [tokenReady, setTokenReady] = useState<boolean | null>(null);
+  const [exporting, setExporting] = useState(false);
   const [cfReady, setCfReady] = useState<boolean | null>(null);
   const [cfAccountId, setCfAccountId] = useState('');
   const [cfTokenInput, setCfTokenInput] = useState('');
@@ -87,7 +87,6 @@ export default function DashboardPage() {
     setAutoPause(v === true || v === 'true');
     const g = Number(smap.get('auto_pause_grace_days') ?? 0);
     setAutoGrace(String(Number.isFinite(g) ? Math.min(60, Math.max(0, g)) : 0));
-    setTokenReady(Boolean(tokRes?.ready));
     setCfReady(Boolean(cfRes?.cloudflareReady ?? tokRes?.cloudflareReady));
     if (cfRes?.accountId) setCfAccountId(cfRes.accountId);
     setCfTokenSaved(Boolean(cfRes?.hasToken));
@@ -205,6 +204,62 @@ export default function DashboardPage() {
     }
   }
 
+  async function exportAll() {
+    setExporting(true);
+    setMsg(null);
+    setErr(null);
+    try {
+      const { data: pays, error: pErr } = await supabase()
+        .from('payment_transactions')
+        .select('amount, method, paid_at, notes, tenants(name, slug)')
+        .order('paid_at', { ascending: false });
+      if (pErr) throw pErr;
+      const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const lines: string[] = [];
+      const section = (title: string, headers: string[], rows: unknown[][]) => {
+        lines.push(esc(title));
+        lines.push(headers.map(esc).join(','));
+        for (const r of rows) lines.push(r.map(esc).join(','));
+        lines.push('');
+      };
+      section(
+        'الزبائن',
+        ['الاسم', 'الرابط', 'نوع الموقع', 'الهاتف', 'الإيميل', 'المرحلة', 'حالة الواجهة', 'مشروع كلودفلير', 'رابط الموقع'],
+        tenants.map((t) => [
+          t.name, t.slug, siteTypeLabels[t.site_type] ?? t.site_type, t.owner_phone ?? '', t.owner_email ?? '',
+          stageLabels[t.stage] ?? t.stage, t.deploy_status ?? 'live', t.deploy_project ?? '', t.deploy_url ?? '',
+        ]),
+      );
+      section(
+        'الاشتراكات',
+        ['الاسم', 'الرابط', 'الفئة', 'الحالة', 'بداية الفترة', 'نهاية الفترة', 'الأيام المتبقية'],
+        tenants.flatMap((t) => {
+          const s = subOf(t);
+          return s ? [[t.name, t.slug, planLabels[s.plan] ?? s.plan, s.status, fmtDate(s.current_period_start), fmtDate(s.current_period_end), daysLeft(s.current_period_end) ?? '']] : [];
+        }),
+      );
+      section(
+        'الدفعات',
+        ['التاريخ', 'الزبون', 'الرابط', 'المبلغ (د.ع)', 'الطريقة', 'ملاحظات'],
+        ((pays ?? []) as unknown as { amount: number; method: string; paid_at: string; notes: string | null; tenants?: { name: string; slug: string } | null }[]).map((p) => [
+          fmtDate(p.paid_at), p.tenants?.name ?? '', p.tenants?.slug ?? '', Number(p.amount), methodLabels[p.method as keyof typeof methodLabels] ?? p.method, p.notes ?? '',
+        ]),
+      );
+      const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `wahaa-export-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setMsg('نُزّل ملف التصدير الشامل بنجاح (زبائن + اشتراكات + دفعات).');
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'تعذّر التصدير الشامل.');
+    } finally {
+      setExporting(false);
+    }
+  }
+
   async function saveCfSettings(e: React.FormEvent) {
     e.preventDefault();
     if (!/^[a-fA-F0-9]{32}$/.test(cfAccountId.trim())) {
@@ -290,6 +345,9 @@ export default function DashboardPage() {
         <button className="btn" disabled={loading} onClick={() => void load(true)} title="جلب آخر البيانات من قاعدة البيانات الآن">
           <RefreshCw size={16} className={loading ? 'rotating' : undefined} /> تحديث البيانات
         </button>
+        <button className="btn" disabled={exporting} onClick={() => void exportAll()} title="تنزيل كل الزبائن والاشتراكات والدفعات كملف CSV واحد">
+          <Download size={16} /> {exporting ? 'جارٍ التصدير…' : 'تصدير شامل'}
+        </button>
         <Link className="btn btn-primary" href="/new"><UserPlus /> زبون جديد</Link>
       </PageHead>
 
@@ -337,13 +395,6 @@ export default function DashboardPage() {
       </section>
 
       {loading ? <p className="muted">جارٍ تحميل بيانات المنصة…</p> : null}
-
-      <div className="kpis">
-        <KpiCard icon={Users} tone="green" value={kpis.total} label="إجمالي الزبائن" sub={`${kpis.active} منهم نشطون الآن`} />
-        <KpiCard icon={Banknote} tone="gold" value={kpis.monthPayments} format={(n) => fmtIQD(Math.round(n))} label="مدفوعات هذا الشهر" sub="دينار عراقي" />
-        <KpiCard icon={TriangleAlert} tone="red" value={kpis.warned + kpis.blocked} label="يحتاجون متابعة" hint={`${kpis.warned} تحذير · ${kpis.blocked} مسدود`} />
-        <KpiCard icon={ShieldCheck} tone="sky" value={kpis.active} label="اشتراكات نشطة" sub="مواقعهم تعمل بشكل طبيعي" />
-      </div>
 
       {/* ── الجارتات ── */}
       <div className="charts-grid">
@@ -405,6 +456,13 @@ export default function DashboardPage() {
           <HBarChart data={planBars} />
           <p className="chart-foot">تغيّر الفئة لأي زبون من تبويب «تعديل البيانات» بملفه.</p>
         </section>
+      </div>
+
+      <div className="kpis">
+        <KpiCard icon={Users} tone="green" value={kpis.total} label="إجمالي الزبائن" sub={`${kpis.active} منهم نشطون الآن`} />
+        <KpiCard icon={Banknote} tone="gold" value={kpis.monthPayments} format={(n) => fmtIQD(Math.round(n))} label="مدفوعات هذا الشهر" sub="دينار عراقي" />
+        <KpiCard icon={TriangleAlert} tone="red" value={kpis.warned + kpis.blocked} label="يحتاجون متابعة" hint={`${kpis.warned} تحذير · ${kpis.blocked} مسدود`} />
+        <KpiCard icon={ShieldCheck} tone="sky" value={kpis.active} label="اشتراكات نشطة" sub="مواقعهم تعمل بشكل طبيعي" />
       </div>
 
       <div className="grid-main-side">
@@ -541,10 +599,6 @@ export default function DashboardPage() {
                   عبّي هذني الحقلين مرة وحدة من هنا — بعدها كل زر إيقاف واجهة بالهب يشتغل مباشرة،
                   وتختار مشروع الزبون من قائمة حقيقية بدل الكتابة اليدوية.
                 </p>
-                <p className={`status-line ${tokenReady ? 'ok' : 'bad'}`} style={{ marginBottom: 5 }}>
-                  <span className="dot" />
-                  {tokenReady === null ? 'توكن Supabase (إيقاف الداتابيس): جارٍ الفحص…' : tokenReady ? 'توكن Supabase (إيقاف الداتابيس): جاهز' : 'توكن Supabase (إيقاف الداتابيس): غير مضبوط — زر إيقاف الداتابيس سيرد بتعذّر آمن'}
-                </p>
                 <p className={`status-line ${cfReady ? 'ok' : 'bad'}`} style={{ marginBottom: 10 }}>
                   <span className="dot" />
                   {cfReady === null ? 'ربط كلودفلير: جارٍ الفحص…' : cfReady ? 'ربط كلودفلير: جاهز — إيقاف الواجهة يعمل' : 'ربط كلودفلير: غير مكتمل — أكمل الحقلين بالأسفل'}
@@ -583,7 +637,7 @@ export default function DashboardPage() {
             </div>
 
             <InfoNote title="كيف يعمل إيقاف الزبون الممتنع عن الدفع؟" tone="gold">
-              الإيقاف الأساسي من <b>كلودفلير</b>: يُطفئ واجهة الموقع عن الزوار (تظهر صفحة «موقوف مؤقتاً»)
+              الإيقاف الأساسي من <b>كلودفلير</b>: يُطفئ واجهة الموقع عن الزوار (تظهر صفحة «تم الإيقاف لأغراض الصيانة»)
               وتبقى داتابيس الزبون سليمة بالكامل — حتى لما يدفع، يرجع الموقع بنفس اللحظة.
               إيقاف الداتابيس الفيزيائي من سوبابيس خيار إضافي ثانوي للمشاريع المعزولة فقط.
             </InfoNote>

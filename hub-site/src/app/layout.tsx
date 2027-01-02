@@ -7,7 +7,20 @@ import Shell from '@/components/Shell';
 export const metadata: Metadata = {
   title: 'منصة واحة — Hub',
   description: 'الكونسول المركزي لكل مواقع الزبائن',
-  themeColor: '#070c09',
+  themeColor: '#0b3d2e',
+  manifest: '/manifest.webmanifest',
+  icons: {
+    icon: [
+      { url: '/icon-192.png', sizes: '192x192', type: 'image/png' },
+      { url: '/icon-512.png', sizes: '512x512', type: 'image/png' },
+    ],
+    apple: '/apple-touch-icon.png',
+  },
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'black-translucent',
+    title: 'واحة',
+  },
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
