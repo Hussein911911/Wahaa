@@ -41,6 +41,8 @@ export default function DashboardPage() {
   const [monthly, setMonthly] = useState<{ label: string; title: string; value: number; count: number }[]>([]);
   const [kpis, setKpis] = useState<Kpis>({ total: 0, active: 0, warned: 0, blocked: 0, monthPayments: 0 });
   const [autoPause, setAutoPause] = useState(false);
+  const [autoGrace, setAutoGrace] = useState('0');
+  const [autoBusy, setAutoBusy] = useState(false);
   const [tokenReady, setTokenReady] = useState<boolean | null>(null);
   const [cfReady, setCfReady] = useState<boolean | null>(null);
   const [cfAccountId, setCfAccountId] = useState('');
@@ -62,7 +64,7 @@ export default function DashboardPage() {
       db.from('tenants').select('*, subscriptions(*)').order('created_at', { ascending: false }),
       db.from('central_events').select('*, tenants(name, slug)').order('created_at', { ascending: false }).limit(10),
       db.from('payment_transactions').select('amount, paid_at').gte('paid_at', since6),
-      db.from('platform_settings').select('value').eq('key', 'auto_pause').maybeSingle(),
+      db.from('platform_settings').select('key, value').in('key', ['auto_pause', 'auto_pause_grace_days']),
       fetch('/api/project').then((r) => r.json()).catch(() => null),
       callProjectApi({ action: 'cf_status' }).catch(() => null),
     ]);
@@ -78,8 +80,12 @@ export default function DashboardPage() {
       blocked: list.filter((t) => t.stage === 'blocked').length,
       monthPayments: series[series.length - 1]?.value ?? 0,
     });
-    const v = sRes.data?.value;
+    const smap = new Map<string, unknown>();
+    for (const r of (sRes.data ?? []) as { key: string; value: unknown }[]) smap.set(r.key, r.value);
+    const v = smap.get('auto_pause');
     setAutoPause(v === true || v === 'true');
+    const g = Number(smap.get('auto_pause_grace_days') ?? 0);
+    setAutoGrace(String(Number.isFinite(g) ? Math.min(60, Math.max(0, g)) : 0));
     setTokenReady(Boolean(tokRes?.ready));
     setCfReady(Boolean(cfRes?.cloudflareReady ?? tokRes?.cloudflareReady));
     if (cfRes?.accountId) setCfAccountId(cfRes.accountId);
@@ -114,6 +120,49 @@ export default function DashboardPage() {
     return res.error ?? 'تعذّر إيقاف المشاريع.';
   }
 
+  async function saveGrace() {
+    const days = Math.min(60, Math.max(0, Math.floor(Number(autoGrace) || 0)));
+    setAutoBusy(true);
+    setMsg(null);
+    setErr(null);
+    const { error } = await supabase()
+      .from('platform_settings')
+      .upsert({ key: 'auto_pause_grace_days', value: days }, { onConflict: 'key' });
+    setAutoBusy(false);
+    if (error) setErr(error.message);
+    else {
+      setAutoGrace(String(days));
+      setMsg(`حُفظت فترة السماح: ${days} يوم بعد انتهاء الاشتراك قبل الإيقاف التلقائي.`);
+    }
+  }
+
+  async function runAutoPauseNow() {
+    setAutoBusy(true);
+    setMsg(null);
+    setErr(null);
+    try {
+      const res = await callProjectApi({ action: 'auto_pause_due' });
+      if (!res.ok) {
+        setErr(res.error ?? 'تعذّر تشغيل فحص الإيقاف التلقائي.');
+      } else if (res.disabled) {
+        setErr(res.error ?? 'الإيقاف التلقائي مطفي — فعّله بالمفتاح أعلاه أولاً.');
+      } else {
+        const stopped = res.stopped ?? [];
+        const failed = res.failed ?? [];
+        setMsg(
+          `فحص الإيقاف التلقائي اكتمل: أُوقفت ${stopped.length} واجهة${stopped.length ? ` (${stopped.join('، ')})` : ''}` +
+            `${failed.length ? ` — فشل ${failed.length}: ${failed.map((f) => f.slug ?? '?').join('، ')}` : ''}` +
+            `${res.billingWarning ? ` — ملاحظة: ${res.billingWarning}` : ''}`,
+        );
+        await load(true);
+      }
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'تعذّر تشغيل فحص الإيقاف التلقائي.');
+    } finally {
+      setAutoBusy(false);
+    }
+  }
+
   async function runCycle() {
     setBusy(true);
     setMsg(null);
@@ -122,6 +171,12 @@ export default function DashboardPage() {
       const { data, error } = await supabase().rpc('run_billing_cycle');
       if (error) throw error;
       const s = (data ?? {}) as Record<string, number>;
+      await supabase().from('central_events').insert({
+        tenant_id: null,
+        type: 'billing_cycle',
+        message: `شُغّلت دورة الفوترة يدوياً — مُعالجون ${s.processed ?? 0}، سدّ ${s.blocked ?? 0}`,
+        details: { processed: s.processed ?? 0, warn_7d: s.warn_7d ?? 0, warn_3d: s.warn_3d ?? 0, blocked: s.blocked ?? 0 },
+      });
       let text = `اكتملت دورة الفوترة — مُعالجون: ${s.processed ?? 0}، تحذير أول: ${s.warn_7d ?? 0}، تحذير 3 أيام: ${s.warn_3d ?? 0}، سدّ: ${s.blocked ?? 0}.`;
       if (autoPause) {
         text += ` الإيقاف التلقائي مفعّل: ${await pauseBlockedNow()}`;
@@ -397,7 +452,7 @@ export default function DashboardPage() {
                 <b>دورة الفوترة اليومية</b>
                 <p>
                   تفحص كل اشتراك حسب تاريخ انتهائه: تنبيه عند باقي ٧ أيام، تنبيه قوي عند باقي ٣،
-                  وسدّ تلقائي عند الانتهاء. المجدولة تشتغل وحدها ٣ الفجر — وتكدر تشغّلها يدوياً بأي وقت.
+                  وسدّ تلقائي عند الانتهاء. المجدولة تشتغل وحدها يومياً ٣ الفجر بتوقيت بغداد — وتكدر تشغّلها يدوياً بأي وقت.
                 </p>
                 <div className="row flush" style={{ marginTop: 9 }}>
                   <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => void runCycle()}>
@@ -410,8 +465,23 @@ export default function DashboardPage() {
             <div className="auto-row">
               <span className="auto-ic"><Zap /></span>
               <div className="auto-body">
-                <b>الإيقاف التلقائي للداتابيس</b>
-                <p>بعد كل دورة فوترة، يُوقف تلقائياً داتابيسَ المشاريع المعزولة للزبائن المسدودين.</p>
+                <b>الإيقاف التلقائي عند انتهاء الاشتراك</b>
+                <p>
+                  إذا انتهى اشتراك زبون وما جدّد، يتوقف موقعه المنشور على كلودفلير تلقائياً بعد فترة السماح،
+                  وتُوقف معاه داتابيس المشاريع المعزولة. الفحص يشتغل يومياً ٣ الفجر بتوقيت بغداد.
+                </p>
+                <div className="row flush" style={{ marginTop: 9, alignItems: 'center' }}>
+                  <label className="small muted" htmlFor="auto-grace">فترة السماح (أيام بعد الانتهاء)</label>
+                  <input
+                    id="auto-grace" type="number" min={0} max={60} step={1} value={autoGrace}
+                    onChange={(e) => setAutoGrace(e.target.value)}
+                    style={{ width: 84 }} dir="ltr"
+                  />
+                  <button className="btn btn-sm" disabled={autoBusy} onClick={() => void saveGrace()}>حفظ</button>
+                  <button className="btn btn-sm" disabled={autoBusy} onClick={() => void runAutoPauseNow()}>
+                    {autoBusy ? <><span className="spin" /> جارٍ الفحص…</> : <><Zap size={15} /> فحص الإيقاف الآن</>}
+                  </button>
+                </div>
               </div>
               <label className="switch" title="تبديل الإيقاف التلقائي">
                 <input type="checkbox" checked={autoPause} onChange={(e) => void toggleAutoPause(e.target.checked)} />

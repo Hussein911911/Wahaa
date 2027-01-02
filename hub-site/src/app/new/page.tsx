@@ -21,7 +21,7 @@ const STEPS = [
 const STEP_DESC = [
   'أول شي اختار موقع الزبون من مشاريع Cloudflare الحقيقية بحسابك — الاسم والرابط وبقية التفاصيل تنكتب تلقائياً تحت.',
   'بعدها اكتب بس الاسم التجاري للزبون وبيانات تواصله.',
-  'حدد فئة الاشتراك ومدته الأولى ونوع العزل، وبقية حقول البنية اختيارية للتوثيق.',
+  'حدد فئة الاشتراك ومدته الأولى ونوع العزل — هذا كل ما تحتاجه للإنشاء.',
   'راجع كلشي قبل الإنشاء — الناقص والمهم يبين بقائمة التحقق أدناه.',
 ];
 
@@ -55,24 +55,13 @@ export default function NewTenantPage() {
   const [slug, setSlug] = useState('');
   const [slugTouched, setSlugTouched] = useState(false);
   const [siteType, setSiteType] = useState('restaurant');
-  const [domain, setDomain] = useState('');
   const [ownerEmail, setOwnerEmail] = useState('');
   const [ownerPhone, setOwnerPhone] = useState('');
-  const [notes, setNotes] = useState('');
 
   // الاشتراك
   const [plan, setPlan] = useState('standard');
   const [months, setMonths] = useState(12);
   const [isolation, setIsolation] = useState<'siloed' | 'shared'>('siloed');
-
-  // البنية
-  const [projectRef, setProjectRef] = useState('');
-  const [projectUrl, setProjectUrl] = useState('');
-  const [storageBucket, setStorageBucket] = useState('');
-  const [repoUrl, setRepoUrl] = useState('');
-  const [provider, setProvider] = useState('supabase');
-  const [apiEndpoint, setApiEndpoint] = useState('');
-  const [cdnUrl, setCdnUrl] = useState('');
 
   // النشر على Cloudflare (الخطوة الأولى)
   const [deployType, setDeployType] = useState('pages');
@@ -162,18 +151,9 @@ export default function NewTenantPage() {
         slug: finalSlug,
         name: name.trim(),
         site_type: siteType,
-        domain: emptyToNull(domain),
         owner_email: emptyToNull(ownerEmail),
         owner_phone: emptyToNull(ownerPhone),
-        notes: emptyToNull(notes),
         isolation,
-        storage_bucket: emptyToNull(storageBucket),
-        project_ref: emptyToNull(projectRef),
-        project_url: emptyToNull(projectUrl),
-        repo_url: emptyToNull(repoUrl),
-        provider: emptyToNull(provider),
-        api_endpoint: emptyToNull(apiEndpoint),
-        cdn_url: emptyToNull(cdnUrl),
         deploy_type: deployType,
         deploy_project: emptyToNull(deployProject),
         deploy_url: emptyToNull(deployUrl),
@@ -247,12 +227,6 @@ export default function NewTenantPage() {
       text: deployUrl.trim() !== ''
         ? 'رابط الموقع المنشور مضبوط — يبين بملف الزبون كزر «فتح الموقع».'
         : 'رابط الموقع المنشور فارغ (اختياري) — أضفه لاحقاً من تعديل البيانات.',
-    },
-    {
-      ok: projectRef.trim() !== '',
-      text: projectRef.trim() !== ''
-        ? 'معرف مشروع Supabase مضبوط — يحتاجه زر إيقاف الداتابيس لاحقاً.'
-        : 'معرف مشروع Supabase فارغ (اختياري للتوثيق) — يُحتاج فقط لزر إيقاف الداتابيس الفيزيائي.',
     },
   ];
 
@@ -425,20 +399,12 @@ export default function NewTenantPage() {
                   <option value="other">أخرى</option>
                 </select>
               </F>
-              <F label="الدومين" hint="اختياري — اتركه فارغاً إن لم يوجد دومين بعد (سنكتفي برابط pages.dev).">
-                <input dir="ltr" value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="waha.example.com" />
-              </F>
               <F label="إيميل المالك *" hint="يُنشأ لهذا الإيميل سجل «مالك» بملف الزبون تلقائياً عند الإنشاء.">
                 <input dir="ltr" type="email" value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)} placeholder="owner@example.com" />
               </F>
               <F label="هاتف الزبون *" hint="للتواصل معه بخصوص الاشتراك وتذكير الدفع.">
                 <input dir="ltr" value={ownerPhone} onChange={(e) => setOwnerPhone(e.target.value)} placeholder="+964 770 000 0000" />
               </F>
-              <label className="field" style={{ gridColumn: '1 / -1' }}>
-                <span className="lbl">ملاحظات إدارية</span>
-                <textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="ملاحظات داخلية لا تظهر للزبون أبداً…" />
-                <span className="hint">أي ملاحظة داخلية تحتاج تتذكرها عن هذا الزبون — ما تظهر له أبداً.</span>
-              </label>
             </div>
           </>
         )}
@@ -467,40 +433,6 @@ export default function NewTenantPage() {
                   <option value="shared">مشترك (shared)</option>
                 </select>
               </F>
-              <F label="نوع نشر الموقع" hint="مواقع الزبائن (مطاعم، متاجر، صيدليات) تُنشر على Pages عادة — اخترناه تلقائياً مع المشروع.">
-                <select value={deployType} onChange={(e) => setDeployType(e.target.value)}>
-                  <option value="pages">Cloudflare Pages</option>
-                  <option value="worker">Cloudflare Worker (إيقاف الواجهة غير مدعوم بعد)</option>
-                </select>
-              </F>
-            </div>
-
-            <h3 style={{ color: 'var(--gold)', marginTop: 24 }}>مشروع قاعدة البيانات — Supabase (اختياري للتوثيق)</h3>
-            <p className="muted small" style={{ marginBottom: 12 }}>
-              كل الحقول هنا اختيارية — تكدر تعبّيها هسه أو لاحقاً من «تعديل البيانات» بملف الزبون.
-            </p>
-            <div className="form-grid">
-              <F label="Project Ref" hint="معرف مشروع سوبربيس مال الزبون (20 حرفاً).">
-                <input dir="ltr" value={projectRef} onChange={(e) => setProjectRef(e.target.value)} placeholder="abcdefghijklmnopqrst" />
-              </F>
-              <F label="Project URL" hint="رابط مشروع الزبون على supabase.co.">
-                <input dir="ltr" value={projectUrl} onChange={(e) => setProjectUrl(e.target.value)} placeholder="https://….supabase.co" />
-              </F>
-              <F label="Storage Bucket" hint="اسم باكت ملفات الزبون إن وجد.">
-                <input dir="ltr" value={storageBucket} onChange={(e) => setStorageBucket(e.target.value)} placeholder="tenant-slug" />
-              </F>
-              <F label="مستودع الكود (Repo)" hint="رابط كود موقع الزبون على GitHub.">
-                <input dir="ltr" value={repoUrl} onChange={(e) => setRepoUrl(e.target.value)} placeholder="org/repo أو رابط كامل" />
-              </F>
-              <F label="المزوّد" hint="غالباً supabase.">
-                <input dir="ltr" value={provider} onChange={(e) => setProvider(e.target.value)} placeholder="supabase" />
-              </F>
-              <F label="API Endpoint" hint="نقطة نهاية API الخاصة بمشروع الزبون.">
-                <input dir="ltr" value={apiEndpoint} onChange={(e) => setApiEndpoint(e.target.value)} placeholder="https://…/rest/v1" />
-              </F>
-              <F label="CDN" hint="رابط شبكة توصيل موقع الزبون إن وجدت.">
-                <input dir="ltr" value={cdnUrl} onChange={(e) => setCdnUrl(e.target.value)} placeholder="https://cdn.example.com" />
-              </F>
             </div>
           </>
         )}
@@ -528,31 +460,22 @@ export default function NewTenantPage() {
                 ['الرابط الحي', deployUrl.trim() ? <span dir="ltr">{deployUrl}</span> : dash('')],
                 ['نوع النشر', deployType === 'worker' ? 'Cloudflare Worker' : 'Cloudflare Pages'],
                 ['فرع الإنتاج', dash(selectedProj?.productionBranch ?? '')],
-                ['مستودع الكود', selectedProj?.repoName ? <span dir="ltr">{selectedProj.repoName}</span> : dash(repoUrl)],
+                ['مستودع الكود', selectedProj?.repoName ? <span dir="ltr">{selectedProj.repoName}</span> : dash('')],
               ])}
             </ReviewCard>
             <ReviewCard title="الهوية والتواصل">
               {kv([
                 ['الاسم', dash(name)],
                 ['الرابط (slug)', <span dir="ltr">{dash(slug.trim() !== '' ? slug : slugify(name))}</span>],
-                ['النوع / الدومين', <>{siteType}{domain.trim() ? <> · <span dir="ltr">{domain}</span></> : null}</>],
+                ['نوع الموقع', siteType],
                 ['إيميل المالك', <span dir="ltr">{dash(ownerEmail)}</span>],
                 ['الهاتف', <span dir="ltr">{dash(ownerPhone)}</span>],
-                ['ملاحظات', dash(notes)],
               ])}
             </ReviewCard>
             <ReviewCard title="الاشتراك">
               {kv([
                 ['الفئة والمدة', `${plan} · ${months} ${months === 1 ? 'شهر' : 'أشهر'}`],
                 ['نوع العزل', isolation === 'siloed' ? 'معزول (مشروع خاص)' : 'مشترك'],
-              ])}
-            </ReviewCard>
-            <ReviewCard title="البنية — Supabase">
-              {kv([
-                ['مشروع Supabase', <span dir="ltr">{dash(projectRef)}</span>],
-                ['رابط المشروع', <span dir="ltr">{dash(projectUrl)}</span>],
-                ['المستودع', <span dir="ltr">{dash(repoUrl)}</span>],
-                ['المزوّد', <span dir="ltr">{dash(provider)}</span>],
               ])}
             </ReviewCard>
           </>

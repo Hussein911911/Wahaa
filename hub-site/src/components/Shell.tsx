@@ -54,6 +54,7 @@ interface NotifItem {
   desc?: string;
   href: string;
   when?: string;
+  tag?: string;
 }
 interface NotifGroup {
   key: string;
@@ -102,7 +103,8 @@ export default function Shell({ children }: { children: ReactNode }) {
       db
         .from('tenants')
         .select('id, slug, name, stage, deploy_status, subscriptions(current_period_end)')
-        .or('stage.in.(warn_7d,warn_3d,blocked),deploy_status.eq.stopped'),
+        .order('created_at', { ascending: false })
+        .limit(500),
     ]);
 
     type TenantLite = {
@@ -115,36 +117,51 @@ export default function Shell({ children }: { children: ReactNode }) {
       return s?.current_period_end ?? null;
     };
 
-    const urgent: NotifItem[] = [];
-    const warn: (NotifItem & { left: number })[] = [];
+    // تدرّج الأهمية: حرجة (مسدود ← منتهٍ ← واجهة موقوفة) ثم تنبيهات الاشتراك ثم النشاط.
+    // «منتهٍ» يُحسب من تاريخ انتهاء الاشتراك مباشرة حتى لو لم تتحدث المرحلة بعد بدورة فوترة.
+    type Graded = NotifItem & { rank: number; left: number };
+    const critical: Graded[] = [];
+    const warn: Graded[] = [];
     for (const t of tenants) {
       const href = `/tenants/${t.slug}`;
+      const left = daysLeft(subEnd(t));
+      const leftKey = left ?? 9999;
       if (t.stage === 'blocked') {
-        urgent.push({
-          id: `blocked-${t.id}`, tone: 'red',
+        critical.push({
+          id: `blocked-${t.id}`, tone: 'red', rank: 0, left: leftKey, tag: 'مسدود',
           title: `اشتراك مسدود: ${t.name}`,
-          desc: 'افتح ملفه لتجديد الاشتراك أو إيقاف واجهته من كلودفلير.',
+          desc: left !== null && left < 0
+            ? `انتهى منذ ${Math.abs(left)} يوم — جدّد الاشتراك من ملفه أو أوقف واجهته.`
+            : 'افتح ملفه لتجديد الاشتراك أو إيقاف واجهته من كلودفلير.',
+          href,
+        });
+      } else if (left !== null && left < 0) {
+        critical.push({
+          id: `overdue-${t.id}`, tone: 'red', rank: 1, left: leftKey, tag: 'منتهٍ',
+          title: `انتهى اشتراك ${t.name} منذ ${Math.abs(left)} يوم`,
+          desc: 'سجّل دفعة بأقرب وقت، وإلا سيتوقف الموقع تلقائياً حسب إعدادات الأتمتة.',
           href,
         });
       }
       if (t.deploy_status === 'stopped') {
-        urgent.push({
-          id: `stopped-${t.id}`, tone: 'red',
+        critical.push({
+          id: `stopped-${t.id}`, tone: 'red', rank: 2, left: leftKey, tag: 'واجهة موقوفة',
           title: `واجهة موقوفة: ${t.name}`,
-          desc: 'الزوار يشوفون صفحة «الموقع موقوف مؤقتاً» — فعّلها من ملفه عند الدفع.',
+          desc: 'الزوار يشوفون صفحة «تم الإيقاف لأغراض الصيانة» — فعّلها من ملفه عند الدفع.',
           href,
         });
       }
-      if (t.stage === 'warn_3d' || t.stage === 'warn_7d') {
-        const left = daysLeft(subEnd(t));
+      if (left !== null && left >= 0 && left <= 7 && t.stage !== 'blocked') {
         warn.push({
-          id: `warn-${t.id}`, tone: 'amber', left: left ?? 999,
-          title: `ينتهي اشتراك ${t.name} ${left === null ? 'قريباً' : left < 0 ? `منذ ${Math.abs(left)} يوم` : left === 0 ? 'اليوم' : `بعد ${left} يوم`}`,
+          id: `warn-${t.id}`, tone: 'amber', rank: 0, left: leftKey,
+          tag: left <= 3 ? 'بعد قليل' : 'قريب',
+          title: `ينتهي اشتراك ${t.name} ${left === 0 ? 'اليوم' : `بعد ${left} يوم`}`,
           desc: 'سجّل دفعة من ملفه قبل الانتهاء.',
           href,
         });
       }
     }
+    critical.sort((a, b) => a.rank - b.rank || a.left - b.left);
     warn.sort((a, b) => a.left - b.left);
 
     type EventLite = {
@@ -161,8 +178,8 @@ export default function Shell({ children }: { children: ReactNode }) {
     }));
 
     const groups: NotifGroup[] = [];
-    if (urgent.length) groups.push({ key: 'urgent', title: 'عاجل — يحتاج إجراء', tone: 'red', Icon: OctagonX, items: urgent.slice(0, 6) });
-    if (warn.length) groups.push({ key: 'warn', title: 'تنبيهات قريبة', tone: 'amber', Icon: TriangleAlert, items: warn.slice(0, 6) });
+    if (critical.length) groups.push({ key: 'critical', title: 'حرجة — تحتاج إجراء فوري', tone: 'red', Icon: OctagonX, items: critical.slice(0, 8) });
+    if (warn.length) groups.push({ key: 'warn', title: 'تنبيهات الاشتراك القريبة', tone: 'amber', Icon: TriangleAlert, items: warn.slice(0, 6) });
     if (activity.length) groups.push({ key: 'activity', title: 'آخر النشاط', tone: 'sky', Icon: Activity, items: activity.slice(0, 8) });
     setNotifGroups(groups);
   }, []);
@@ -301,7 +318,7 @@ export default function Shell({ children }: { children: ReactNode }) {
                     <Link key={it.id} href={it.href} className="notif-item" onClick={() => setTrayOpen(false)}>
                       <span className={`notif-ic ${it.tone}`}><g.Icon /></span>
                       <span className="notif-body">
-                        <span className="notif-title">{it.title}</span>
+                        <span className="notif-title">{it.title}{it.tag ? <span className={`notif-tag ${it.tone}`}>{it.tag}</span> : null}</span>
                         {it.desc ? <span className="notif-desc">{it.desc}</span> : null}
                         {it.when ? <span className="notif-when">{it.when}</span> : null}
                       </span>

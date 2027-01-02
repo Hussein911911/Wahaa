@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import {
-  Activity, Banknote, Cloud, CloudOff, Info, OctagonX, Pause, PencilLine, Play,
-  RefreshCw, ShieldCheck, TriangleAlert, UserPlus, X,
+  Activity, Banknote, CalendarClock, Cloud, CloudOff, Info, OctagonX, Pause, PencilLine, Play,
+  RefreshCw, ShieldCheck, TriangleAlert, UserPlus, X, Zap,
   type LucideIcon,
 } from 'lucide-react';
 import { daysLeft, fmtDate } from '@/lib/format';
@@ -140,6 +140,9 @@ const EVENT_META: Record<string, EventMeta> = {
   deploy_stopped: { label: 'إيقاف واجهة', Icon: CloudOff, tone: 'orange' },
   deploy_restored: { label: 'استعادة واجهة', Icon: Cloud, tone: 'green' },
   tenant_updated: { label: 'تعديل بيانات', Icon: PencilLine, tone: '' },
+  billing_cycle: { label: 'دورة فوترة', Icon: CalendarClock, tone: 'sky' },
+  auto_pause_run: { label: 'فحص إيقاف تلقائي', Icon: Zap, tone: 'amber' },
+  cloudflare_linked: { label: 'ربط كلودفلير', Icon: Cloud, tone: 'green' },
 };
 
 export function eventMeta(type: string): EventMeta {
@@ -161,6 +164,12 @@ export function TimelineItem({ ev, showTenant = true }: { ev: CentralEvent; show
             <Link href={`/tenants/${ev.tenants.slug}`}>{ev.tenants.name}</Link>
           ) : null}
         </div>
+        {ev.details && Object.keys(ev.details).length > 0 ? (
+          <details className="tl-details">
+            <summary>تفاصيل الحدث</summary>
+            <pre dir="ltr">{JSON.stringify(ev.details, null, 2)}</pre>
+          </details>
+        ) : null}
       </div>
     </div>
   );

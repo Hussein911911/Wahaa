@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Activity, Bell, CircleAlert, CalendarClock, Shapes, RefreshCw, Search } from 'lucide-react';
+import { Activity, Bell, CircleAlert, CalendarClock, Download, Shapes, RefreshCw, Search } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { LAST_SEEN_KEY } from '@/components/Shell';
 import { countByLastDays, fmtDateTime } from '@/lib/format';
@@ -12,6 +12,7 @@ export default function EventsPage() {
   const [events, setEvents] = useState<CentralEvent[]>([]);
   const [search, setSearch] = useState('');
   const [type, setType] = useState('all');
+  const [tenantFilter, setTenantFilter] = useState('all');
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
@@ -38,15 +39,44 @@ export default function EventsPage() {
   }, [load]);
 
   const types = useMemo(() => Array.from(new Set(events.map((e) => e.type))), [events]);
+  const tenantOptions = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const e of events) if (e.tenants) m.set(e.tenants.slug, e.tenants.name);
+    return Array.from(m.entries()).map(([slug, name]) => ({ slug, name }));
+  }, [events]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return events.filter((ev) => {
       if (type !== 'all' && ev.type !== type) return false;
+      if (tenantFilter !== 'all' && ev.tenants?.slug !== tenantFilter) return false;
       if (!q) return true;
       return `${ev.message} ${ev.tenants?.name ?? ''} ${ev.tenants?.slug ?? ''}`.toLowerCase().includes(q);
     });
-  }, [events, search, type]);
+  }, [events, search, type, tenantFilter]);
+
+  function exportCsv() {
+    const esc = (v: string) => `"${v.replace(/"/g, '""')}"`;
+    const lines = [
+      ['التاريخ', 'النوع', 'الزبون', 'الرسالة', 'التفاصيل'].map(esc).join(','),
+      ...filtered.map((ev) =>
+        [
+          fmtDateTime(ev.created_at),
+          eventMeta(ev.type).label,
+          ev.tenants ? `${ev.tenants.name} (${ev.tenants.slug})` : 'النظام',
+          ev.message,
+          JSON.stringify(ev.details ?? {}),
+        ].map((c) => esc(String(c))).join(','),
+      ),
+    ];
+    const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `wahaa-events-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
 
   const last7 = useMemo(() => countByLastDays(events, 7), [events]);
   const todayKey = useMemo(() => {
@@ -59,10 +89,13 @@ export default function EventsPage() {
     <>
       <PageHead
         title="سجل الأحداث"
-        desc="سجل زمني لكل ما يصير بالمنصة — من إنشاء زبون ودفعة وتجديد، إلى سدّ وإيقاف واجهة. كل عملية تسويها تُسجَّل هنا تلقائياً حتى ما تضيع متابعتها."
+        desc="سجل زمني لكل ما يصير بالمنصة — من إنشاء زبون ودفعة وتجديد، إلى سدّ وإيقاف واجهة وفحص إيقاف تلقائي. كل عملية تُسجَّل هنا تلقائياً مع تفاصيلها الكاملة حتى ما تضيع أي متابعة."
       >
         <button className="btn" disabled={loading} onClick={() => void load(true)} title="جلب آخر الأحداث الآن">
           <RefreshCw size={16} className={loading ? 'rotating' : undefined} /> تحديث
+        </button>
+        <button className="btn" disabled={filtered.length === 0} onClick={exportCsv} title="تنزيل القائمة المعروضة حالياً كملف CSV">
+          <Download size={16} /> تصدير CSV
         </button>
       </PageHead>
 
@@ -109,6 +142,17 @@ export default function EventsPage() {
             aria-label="بحث الأحداث"
           />
         </div>
+        <select
+          value={tenantFilter}
+          onChange={(e) => setTenantFilter(e.target.value)}
+          aria-label="فلترة حسب الزبون"
+          style={{ maxWidth: 240 }}
+        >
+          <option value="all">كل الزبائن وأحداث النظام</option>
+          {tenantOptions.map((t) => (
+            <option key={t.slug} value={t.slug}>{t.name}</option>
+          ))}
+        </select>
       </div>
 
       <div className="chips" style={{ marginBottom: 18 }} role="tablist" aria-label="فلترة بنوع الحدث">
