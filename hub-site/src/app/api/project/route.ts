@@ -564,51 +564,24 @@ async function runAutoPauseDue(
     }
   }
 
-  // تقرير تيليغرام اليومي (اختياري): يُرسل إن ضُبط TELEGRAM_BOT_TOKEN/CHAT_ID بالأسرار
-  let telegramSent = false;
-  let telegramWarning: string | undefined;
-  const tgToken = envValue('TELEGRAM_BOT_TOKEN').trim();
-  const tgChat = envValue('TELEGRAM_CHAT_ID').trim();
-  if (tgToken && tgChat) {
-    try {
-      const [bRes, sRes] = await Promise.all([
-        db.from('tenants').select('id', { count: 'exact', head: true }).eq('stage', 'blocked'),
-        db.from('tenants').select('id', { count: 'exact', head: true }).eq('deploy_status', 'stopped'),
-      ]);
-      const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-      const text = [
-        '<b>تقرير واحة اليومي</b>',
-        `فحص الإيقاف التلقائي (${via === 'cron' ? 'مجدول ٣ الفجر' : 'يدوي'}) اكتمل`,
-        `أُوقفت اليوم: <b>${stopped.length}</b>${stopped.length ? ` (${stopped.map(esc).join('، ')})` : ''}`,
-        `استُعيدت من الصيانة: <b>${restored.length}</b>${restored.length ? ` (${restored.map(esc).join('، ')})` : ''}`,
-        `فشل: <b>${failed.length + restoreFailed.length}</b>`,
-        `مسدودون الآن: <b>${bRes.count ?? 0}</b> · واجهات موقوفة الآن: <b>${sRes.count ?? 0}</b>`,
-      ].join('\n');
-      const tres = await fetch(`https://api.telegram.org/bot${tgToken}/sendMessage`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ chat_id: tgChat, text, parse_mode: 'HTML', disable_web_page_preview: true }),
-      });
-      if (!tres.ok) throw new Error('telegram send failed');
-      telegramSent = true;
-    } catch {
-      telegramWarning = 'تعذّر إرسال تقرير تيليغرام — تأكد من TELEGRAM_BOT_TOKEN/CHAT_ID.';
-    }
-  }
+  // ملخص اليوم داخل الهب: عدّادات حية تُحفظ بتفاصيل الحدث لتظهر بجرس الإشعارات ولوحة القيادة
+  const [bRes, sRes] = await Promise.all([
+    db.from('tenants').select('id', { count: 'exact', head: true }).eq('stage', 'blocked'),
+    db.from('tenants').select('id', { count: 'exact', head: true }).eq('deploy_status', 'stopped'),
+  ]);
+  const summary = { blocked_now: bRes.count ?? 0, suspended_now: sRes.count ?? 0 };
 
   await db.from('central_events').insert({
     tenant_id: null,
     type: 'auto_pause_run',
     message: `فحص الإيقاف التلقائي (${via === 'cron' ? 'مجدول' : 'يدوي'}): أُوقفت ${stopped.length} واجهة${restored.length ? ` واستُعيدت ${restored.length} من الصيانة` : ''}${failed.length ? ` وفشل ${failed.length}` : ''}${billingWarning ? ' — ملاحظة دورة الفوترة: ' + billingWarning : ''}`,
-    details: { via, grace_days: graceDays, checked: rows.length, due: due.length, stopped, failed, restored, restore_failed: restoreFailed, telegram_sent: telegramSent },
+    details: { via, grace_days: graceDays, checked: rows.length, due: due.length, stopped, failed, restored, restore_failed: restoreFailed, ...summary },
   });
 
   return NextResponse.json({
-    ok: true, stopped, failed, checked: rows.length, due: due.length, graceDays, restored,
-    telegramSent,
+    ok: true, stopped, failed, checked: rows.length, due: due.length, graceDays, restored, summary,
     ...(billingWarning ? { billingWarning } : {}),
     ...(restoreWarning ? { restoreWarning } : {}),
-    ...(telegramWarning ? { telegramWarning } : {}),
   });
 }
 

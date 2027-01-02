@@ -356,6 +356,22 @@ export default function DashboardPage() {
         {lastUpdated ? <>· آخر تحديث {fmtDateTime(lastUpdated.toISOString())}</> : null}
       </p>
 
+      <section className="card dash-summary">
+        <div className="dash-summary-head">ملخص اليوم</div>
+        <p className="dash-summary-text">
+          لديك <b>{kpis.active}</b> زبون نشط من أصل <b>{kpis.total}</b>،
+          و<b style={{ color: kpis.warned ? 'var(--warn)' : undefined }}>{kpis.warned}</b> اشتراك ينتهي خلال أيام،
+          و<b style={{ color: kpis.blocked ? '#f87171' : undefined }}>{kpis.blocked}</b> مسدود،
+          و<b>{tenants.filter((t) => t.deploy_status === 'stopped').length}</b> واجهة موقوفة للصيانة.
+          مدفوعات هذا الشهر: <b className="gold">{fmtIQD(kpis.monthPayments)}</b> د.ع.
+        </p>
+        <div className="dash-summary-links">
+          <Link className="btn btn-sm" href="/tenants">كل الزبائن</Link>
+          <Link className="btn btn-sm" href="/events">سجل الأحداث</Link>
+          <Link className="btn btn-sm" href="/payments">الدفعات</Link>
+        </div>
+      </section>
+
       {msg ? <p className="notice"><Check /><span>{msg}</span></p> : null}
       {err ? <p className="notice error"><CircleAlert /><span>{err}</span></p> : null}
 

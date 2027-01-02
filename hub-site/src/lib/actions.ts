@@ -50,8 +50,7 @@ export interface ProjectApiResult {
   checked?: number;
   billingWarning?: string;
   restored?: string[];
-  telegramSent?: boolean;
-  telegramWarning?: string;
+  summary?: { blocked_now: number; suspended_now: number };
   restoreWarning?: string;
   cloudflareReady?: boolean;
   hasToken?: boolean;
