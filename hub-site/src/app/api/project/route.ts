@@ -26,11 +26,12 @@ function managementToken(): string {
 }
 
 // توكن كلودفلير لإيقاف/استعادة نشر الواجهة: صلاحية Account · Pages · Edit
+// trim: اللصق من الجوال قد يضيف مسافة/سطراً زائداً فيرفض كلودفلير التوكن كاملاً
 function cfEnvToken(): string {
-  return envValue('CLOUDFLARE_API_TOKEN');
+  return envValue('CLOUDFLARE_API_TOKEN').trim();
 }
 function cfEnvAccountId(): string {
-  return envValue('CLOUDFLARE_ACCOUNT_ID');
+  return envValue('CLOUDFLARE_ACCOUNT_ID').trim();
 }
 
 // GET: جاهزية التوكنات فقط (قيم منطقية — لا تُسرَّب القيم نفسها)
@@ -139,7 +140,7 @@ async function resolveCfConfig(db: ReturnType<typeof hubClientWithUserToken>): P
       .select('key, value')
       .in('key', ['cloudflare_account_id', 'cloudflare_api_token']);
     for (const row of (data ?? []) as { key: string; value: unknown }[]) {
-      const v = typeof row.value === 'string' ? row.value : '';
+      const v = typeof row.value === 'string' ? row.value.trim() : '';
       if (!v) continue;
       if (row.key === 'cloudflare_api_token' && !token) {
         token = v;
@@ -167,7 +168,7 @@ function cfProjectUrl(p: { name?: string; subdomain?: string; domains?: string[]
 // داتابيس الزبون، ويعطّل النشر التلقائي من Git حتى لا يعيد الدفع إحياء الموقع،
 // ثم يستعيد آخر نشر ناجح عبر Rollback عند التفعيل.
 
-type CfEnvelope<T> = { success: boolean; errors?: { message?: string }[]; result?: T };
+type CfEnvelope<T> = { success: boolean; errors?: { message?: string; code?: number }[]; result?: T };
 
 async function cfFetch<T>(path: string, init: RequestInit = {}, token: string): Promise<T> {
   const res = await fetch(`https://api.cloudflare.com/client/v4${path}`, {
@@ -176,7 +177,11 @@ async function cfFetch<T>(path: string, init: RequestInit = {}, token: string): 
   });
   const data = (await res.json().catch(() => null)) as CfEnvelope<T> | null;
   if (!res.ok || !data?.success) {
-    const msg = data?.errors?.map((e) => e.message).filter(Boolean).join('؛ ') || `HTTP ${res.status}`;
+    const msg =
+      data?.errors
+        ?.map((e) => (e.message ? (e.code ? `${e.message} (${e.code})` : e.message) : null))
+        .filter(Boolean)
+        .join('؛ ') || `HTTP ${res.status}`;
     throw new Error(`Cloudflare API: ${msg}`);
   }
   return data.result as T;

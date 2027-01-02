@@ -46,11 +46,18 @@ Cloudflare Pages (`deploy_project`)، ورابط الموقع (`deploy_url`). م
 حتى لا يعيد الدفع إحياء الموقع) واستعادتها (Rollback لآخر نشر ناجح) — دون لمس
 داتابيس الزبون. هذا المسار مدعوم لمشاريع **Pages** حالياً.
 
-يحتاج متغيرات سيرفر على Worker الهب (لا توضع قيمها بأي ملف):
+يحتاج متغيرات سيرفر على Worker الهب بمكانها الصحيح حصراً:
 
-- `CLOUDFLARE_API_TOKEN` — توكن مخصص من Cloudflare (`My Profile ← API Tokens`)
-  بصلاحية **Account · Cloudflare Pages · Edit** على حسابك، ويُخزَّن كـ **Secret**.
-- `CLOUDFLARE_ACCOUNT_ID` — معرّف حسابك (من شريط عنوان لوحة Cloudflare)، كمتغير عادي.
+- **Settings ← Runtime variables and secrets (تبويب Production)** — وليس قسم Build:
+  - `CLOUDFLARE_API_TOKEN` — توكن مخصص من Cloudflare (`My Profile ← API Tokens`)
+    بصلاحية **Account · Cloudflare Pages · Edit** شاملاً حسابك، ويُخزَّن كنوع
+    **Secret**. قيمته تبقى باللوحة فقط — لا تُكتب بأي ملف ريبو ولا تُصوَّر.
+  - `CLOUDFLARE_ACCOUNT_ID` — معرّف حسابك كمتغير عادي. وهو أيضاً مُعرَّف بملف
+    `wrangler.jsonc` ضمن `vars` (رقم حساب غير سري) مع `"keep_vars": true` حتى لا
+    تمسحه نشرُات Wrangler القادمة من Git.
+- ممنوع وضع أيٍّ من الاسمين بقسم **Build variables and secrets**: ذاك القسم
+  لمتغيرات البناء فقط (`NEXT_PUBLIC_*`)، ووجود `CLOUDFLARE_API_TOKEN` هناك يجعل
+  خطوة النشر تستخدم توكن Pages بدل توكن البناء التلقائي فتفشل.
 
 بدونها يرد زر إيقاف الواجهة برسالة تعذّر آمنة (503) ولا يتغيّر شيء، ومؤشر
 الجاهزية بلوحة الأتمتة يوضح الحالة. بعد إضافة المتغيرات أعد نشر Worker الهب
