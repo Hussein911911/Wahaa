@@ -87,7 +87,7 @@ export default function NewTenantPage() {
     if (step === 0) {
       if (!name.trim()) return 'اسم الزبون مطلوب.';
       if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug.trim()))
-        return 'الرابط (slug) يجب أن يكون أحرفاً إنجليزية صغيرة وأرقاماً وشرطات فقط.';
+        return 'الرابط (slug) فارغ أو غير صالح — اكتب الاسم أولاً ليُولّد تلقائياً، أو اكتبه بالإنجليزية (أحرف صغيرة وأرقام وشرطات).';
       if (!ownerEmail.trim()) return 'إيميل المالك مطلوب.';
       if (!ownerPhone.trim()) return 'هاتف الزبون مطلوب.';
     }
@@ -104,11 +104,13 @@ export default function NewTenantPage() {
     setErr(null);
     const db = supabase();
     const periodEnd = addMonths(new Date(), months);
+    // احتياطي: إن بقي الرابط فارغاً (اسم برموز فقط) يُولّد تلقائياً حتى لا يفشل الإنشاء
+    const finalSlug = slug.trim() || slugify(name) || `customer-${Date.now().toString(36)}`;
 
     const { data: tenant, error: tErr } = await db
       .from('tenants')
       .insert({
-        slug: slug.trim(),
+        slug: finalSlug,
         name: name.trim(),
         site_type: siteType,
         domain: emptyToNull(domain),
@@ -160,8 +162,8 @@ export default function NewTenantPage() {
     await db.from('central_events').insert({
       tenant_id: tenant.id,
       type: 'tenant_created',
-      message: `أُنشئ الزبون ${name} (${slug}) بفئة ${plan} لمدة ${months} شهر`,
-      details: { slug: slug.trim(), plan, months, isolation },
+      message: `أُنشئ الزبون ${name} (${finalSlug}) بفئة ${plan} لمدة ${months} شهر`,
+      details: { slug: finalSlug, plan, months, isolation },
     });
 
     router.push(`/tenants/${tenant.slug}`);
@@ -238,7 +240,7 @@ export default function NewTenantPage() {
               <F label="اسم الزبون *" hint="الاسم التجاري كما يعرفه الناس — يظهر بكل صفحة بالهب.">
                 <input value={name} onChange={(e) => onName(e.target.value)} placeholder="مثال: مطعم واحة" />
               </F>
-              <F label="الرابط (Slug) *" hint="يظهر برابط صفحة الزبون بالهب. يُولّد تلقائياً من الاسم — عدّله إن أردت.">
+              <F label="الرابط (Slug) — يُولّد تلقائياً" hint="رابط صفحة الزبون داخل الهب فقط — يُولّد تلقائياً من الاسم حتى لو كان عربياً، فما تحتاج تكتبه أبداً. عدّله فقط إن أردت رابطاً خاصاً.">
                 <input dir="ltr" value={slug} onChange={(e) => { setSlug(e.target.value); setSlugTouched(true); }} placeholder="waha" />
               </F>
               <F label="نوع الموقع" hint="يساعد على تصنيف الزبائن بالجارتات بلوحة القيادة.">
@@ -366,7 +368,7 @@ export default function NewTenantPage() {
             <ReviewCard title="الهوية والتواصل">
               {kv([
                 ['الاسم', dash(name)],
-                ['الرابط (slug)', <span dir="ltr">{dash(slug)}</span>],
+                ['الرابط (slug)', <span dir="ltr">{dash(slug.trim() !== '' ? slug : slugify(name))}</span>],
                 ['النوع / الدومين', <>{siteType}{domain.trim() ? <> · <span dir="ltr">{domain}</span></> : null}</>],
                 ['إيميل المالك', <span dir="ltr">{dash(ownerEmail)}</span>],
                 ['الهاتف', <span dir="ltr">{dash(ownerPhone)}</span>],
