@@ -55,6 +55,7 @@ export default function TenantDetailPage() {
   const [cProject, setCProject] = useState(false);
   const [cBlock, setCBlock] = useState(false);
   const [cfProjects, setCfProjects] = useState<CfProjectOption[]>([]);
+  const [cfProjSearch, setCfProjSearch] = useState('');
 
   // تعديل الحقول
   const [edit, setEdit] = useState<Record<string, string>>({});
@@ -896,6 +897,13 @@ export default function TenantDetailPage() {
             {cfProjects.length > 0 ? (
               <label className="field">
                 <span className="lbl">اسم مشروع Cloudflare</span>
+                <input
+                  dir="ltr" type="search" value={cfProjSearch}
+                  onChange={(e) => setCfProjSearch(e.target.value)}
+                  placeholder="ابحث بالمشاريع بالاسم…"
+                  aria-label="بحث مشاريع كلودفلير"
+                  style={{ marginBottom: 8 }}
+                />
                 <select
                   value={edit.deploy_project ?? ''}
                   onChange={(e) => {
@@ -909,7 +917,7 @@ export default function TenantDetailPage() {
                   }}
                 >
                   <option value="">— اختر مشروع Pages من حسابك —</option>
-                  {[...new Set([edit.deploy_project ?? '', ...cfProjects.map((p) => p.name)])]
+                  {[...new Set([edit.deploy_project ?? '', ...cfProjects.filter((p) => { const q = cfProjSearch.trim().toLowerCase(); return !q || p.name.toLowerCase().includes(q); }).map((p) => p.name)])]
                     .filter(Boolean)
                     .map((n) => (
                       <option key={n} value={n}>{n}</option>

@@ -20,6 +20,7 @@ export default function PaymentsPage() {
   const [payments, setPayments] = useState<PaymentTx[]>([]);
   const [search, setSearch] = useState('');
   const [method, setMethod] = useState('all');
+  const [period, setPeriod] = useState('all');
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
@@ -46,11 +47,21 @@ export default function PaymentsPage() {
     const q = search.trim().toLowerCase();
     return payments.filter((p) => {
       if (method !== 'all' && p.method !== method) return false;
+      if (period !== 'all') {
+        const t = new Date(p.paid_at).getTime();
+        const now = new Date();
+        let from = 0;
+        if (period === 'today') from = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+        else if (period === '7d') from = Date.now() - 7 * 86_400_000;
+        else if (period === '30d') from = Date.now() - 30 * 86_400_000;
+        else if (period === 'month') from = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+        if (!(t >= from)) return false;
+      }
       if (!q) return true;
       const hay = `${p.tenants?.name ?? ''} ${p.tenants?.slug ?? ''}`.toLowerCase();
       return hay.includes(q);
     });
-  }, [payments, search, method]);
+  }, [payments, search, method, period]);
 
   const methodCounts = useMemo(() => {
     const c: Record<string, number> = { all: payments.length };
@@ -150,6 +161,13 @@ export default function PaymentsPage() {
             aria-label="بحث الدفعات"
           />
         </div>
+        <select value={period} onChange={(e) => setPeriod(e.target.value)} aria-label="فلترة بالفترة الزمنية">
+          <option value="all">كل الفترة</option>
+          <option value="today">اليوم</option>
+          <option value="7d">آخر ٧ أيام</option>
+          <option value="30d">آخر ٣٠ يوم</option>
+          <option value="month">هذا الشهر</option>
+        </select>
       </div>
       <div className="chips" style={{ marginBottom: 18 }} role="tablist" aria-label="فلترة بطريقة الدفع">
         <button type="button" className={`chip${method === 'all' ? ' active' : ''}`} onClick={() => setMethod('all')}>

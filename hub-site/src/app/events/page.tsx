@@ -13,6 +13,7 @@ export default function EventsPage() {
   const [search, setSearch] = useState('');
   const [type, setType] = useState('all');
   const [tenantFilter, setTenantFilter] = useState('all');
+  const [period, setPeriod] = useState('all');
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
@@ -50,10 +51,19 @@ export default function EventsPage() {
     return events.filter((ev) => {
       if (type !== 'all' && ev.type !== type) return false;
       if (tenantFilter !== 'all' && ev.tenants?.slug !== tenantFilter) return false;
+      if (period !== 'all') {
+        const t = new Date(ev.created_at).getTime();
+        const now = new Date();
+        let from = 0;
+        if (period === 'today') from = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+        else if (period === '7d') from = Date.now() - 7 * 86_400_000;
+        else if (period === '30d') from = Date.now() - 30 * 86_400_000;
+        if (!(t >= from)) return false;
+      }
       if (!q) return true;
       return `${ev.message} ${ev.tenants?.name ?? ''} ${ev.tenants?.slug ?? ''}`.toLowerCase().includes(q);
     });
-  }, [events, search, type, tenantFilter]);
+  }, [events, search, type, tenantFilter, period]);
 
   function exportCsv() {
     const esc = (v: string) => `"${v.replace(/"/g, '""')}"`;
@@ -152,6 +162,16 @@ export default function EventsPage() {
           {tenantOptions.map((t) => (
             <option key={t.slug} value={t.slug}>{t.name}</option>
           ))}
+        </select>
+        <select
+          value={period}
+          onChange={(e) => setPeriod(e.target.value)}
+          aria-label="فلترة بالفترة الزمنية"
+        >
+          <option value="all">كل الفترة</option>
+          <option value="today">اليوم</option>
+          <option value="7d">آخر ٧ أيام</option>
+          <option value="30d">آخر ٣٠ يوم</option>
         </select>
       </div>
 
