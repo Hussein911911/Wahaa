@@ -1,10 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   ArrowLeft, ArrowRight, Check, CircleAlert, ClipboardCheck, Cloud, CreditCard,
-  ExternalLink, RefreshCw, TriangleAlert, User, UserPlus,
+  ExternalLink, RefreshCw, Search, TriangleAlert, User, UserPlus,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { callProjectApi, type CfProjectOption } from '@/lib/actions';
@@ -68,6 +68,7 @@ export default function NewTenantPage() {
   const [deployProject, setDeployProject] = useState('');
   const [deployUrl, setDeployUrl] = useState('');
   const [cfProjects, setCfProjects] = useState<CfProjectOption[]>([]);
+  const [projSearch, setProjSearch] = useState('');
   const [cfLoading, setCfLoading] = useState(true);
   const [cfError, setCfError] = useState<string | null>(null);
   const [cfLoaded, setCfLoaded] = useState(false);
@@ -98,6 +99,14 @@ export default function NewTenantPage() {
   }, [loadProjects]);
 
   const selectedProj = cfProjects.find((p) => p.name === deployProject);
+
+  const filteredProjects = useMemo(() => {
+    const q = projSearch.trim().toLowerCase();
+    if (!q) return cfProjects;
+    return cfProjects.filter((p) =>
+      `${p.name} ${p.url} ${p.subdomain ?? ''}`.toLowerCase().includes(q),
+    );
+  }, [cfProjects, projSearch]);
 
   /** اختيار مشروع: تعبئة الاسم والرابط والتفاصيل تلقائياً */
   function pickProject(proj: CfProjectOption) {
@@ -268,11 +277,27 @@ export default function NewTenantPage() {
               <p className="muted"><span className="spin dark" /> جارٍ جلب مشاريعك من كلودفلير…</p>
             ) : cfProjects.length > 0 ? (
               <>
+                <div className="search-box" style={{ marginBottom: 12 }}>
+                  <Search />
+                  <input
+                    dir="ltr"
+                    type="search"
+                    placeholder="ابحث بالمشاريع بالاسم أو الرابط…"
+                    value={projSearch}
+                    onChange={(e) => setProjSearch(e.target.value)}
+                    aria-label="بحث مشاريع كلودفلير"
+                  />
+                </div>
                 <p className="small" style={{ marginTop: 0, marginBottom: 12 }}>
-                  مشاريع Pages بحسابك: <b style={{ color: 'var(--green)' }}>{cfProjects.length}</b> — اختر مشروع الزبون:
+                  {projSearch.trim()
+                    ? <>نتائج البحث: <b style={{ color: 'var(--green)' }}>{filteredProjects.length}</b> من {cfProjects.length} مشروع</>
+                    : <>مشاريع Pages بحسابك: <b style={{ color: 'var(--green)' }}>{cfProjects.length}</b> — اختر مشروع الزبون:</>}
                 </p>
+                {filteredProjects.length === 0 ? (
+                  <p className="notice"><CircleAlert /><span>لا مشاريع مطابقة لبحثك — جرّب كلمة أخرى أو اختر «بدون مشروع بعد».</span></p>
+                ) : null}
                 <div className="proj-grid" role="radiogroup" aria-label="مشاريع Cloudflare">
-                  {cfProjects.map((p) => (
+                  {filteredProjects.map((p) => (
                     <button
                       key={p.name}
                       type="button"

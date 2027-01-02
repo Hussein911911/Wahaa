@@ -16,6 +16,8 @@ export default function TenantsPage() {
   const [search, setSearch] = useState('');
   const [stage, setStage] = useState<string>('all');
   const [plan, setPlan] = useState<string>('all');
+  const [siteTypeFilter, setSiteTypeFilter] = useState<string>('all');
+  const [deployFilter, setDeployFilter] = useState<string>('all');
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -47,13 +49,15 @@ export default function TenantsPage() {
       if (stage !== 'all' && t.stage !== stage) return false;
       const sub = subOf(t);
       if (plan !== 'all' && sub?.plan !== plan) return false;
+      if (siteTypeFilter !== 'all' && t.site_type !== siteTypeFilter) return false;
+      if (deployFilter !== 'all' && (t.deploy_status ?? 'live') !== deployFilter) return false;
       if (!q) return true;
       const hay = [t.name, t.slug, t.domain ?? '', t.owner_phone ?? '', t.owner_email ?? '']
         .join(' ')
         .toLowerCase();
       return hay.includes(q);
     });
-  }, [tenants, search, stage, plan]);
+  }, [tenants, search, stage, plan, siteTypeFilter, deployFilter]);
 
   async function confirmToggleBlocked() {
     if (!pending) return;
@@ -112,6 +116,17 @@ export default function TenantsPage() {
             <option key={v} value={v}>{l}</option>
           ))}
         </select>
+        <select value={siteTypeFilter} onChange={(e) => setSiteTypeFilter(e.target.value)} aria-label="فلترة بنوع الموقع">
+          <option value="all">كل أنواع المواقع</option>
+          {(Object.entries(siteTypeLabels) as [string, string][]).map(([v, l]) => (
+            <option key={v} value={v}>{l}</option>
+          ))}
+        </select>
+        <select value={deployFilter} onChange={(e) => setDeployFilter(e.target.value)} aria-label="فلترة بحالة الواجهة">
+          <option value="all">كل الواجهات</option>
+          <option value="live">واجهة حية</option>
+          <option value="stopped">واجهة موقوفة</option>
+        </select>
       </div>
 
       <div className="chips" style={{ marginBottom: 18 }} role="tablist" aria-label="فلترة بالمرحلة">
@@ -124,6 +139,12 @@ export default function TenantsPage() {
           </button>
         ))}
       </div>
+
+      {!loading && tenants.length > 0 ? (
+        <p className="small faint" style={{ marginBottom: 14 }}>
+          يعرض <b style={{ color: 'var(--text)' }}>{filtered.length}</b> من {tenants.length} زبون حسب البحث والفلاتر الحالية.
+        </p>
+      ) : null}
 
       {loading ? (
         <p className="muted">جارٍ تحميل الزبائن…</p>
@@ -138,7 +159,7 @@ export default function TenantsPage() {
           <EmptyState icon={SearchX} title="لا نتائج مطابقة" hint="جرّب تغيير كلمة البحث أو إلغاء الفلاتر.">
             <button
               className="btn"
-              onClick={() => { setSearch(''); setStage('all'); setPlan('all'); }}
+              onClick={() => { setSearch(''); setStage('all'); setPlan('all'); setSiteTypeFilter('all'); setDeployFilter('all'); }}
             >
               إلغاء كل الفلاتر
             </button>

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   Activity, Banknote, Check, ChevronLeft, CircleAlert, KeyRound, Pause,
-  Play, RefreshCw, ShieldCheck, Store, TriangleAlert, UserPlus, Users, Wallet, Zap,
+  Play, RefreshCw, Search, ShieldCheck, Store, TriangleAlert, UserPlus, Users, Wallet, Zap,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { callProjectApi } from '@/lib/actions';
@@ -40,6 +40,7 @@ export default function DashboardPage() {
   const [events, setEvents] = useState<CentralEvent[]>([]);
   const [monthly, setMonthly] = useState<{ label: string; title: string; value: number; count: number }[]>([]);
   const [kpis, setKpis] = useState<Kpis>({ total: 0, active: 0, warned: 0, blocked: 0, monthPayments: 0 });
+  const [dashSearch, setDashSearch] = useState('');
   const [autoPause, setAutoPause] = useState(false);
   const [autoGrace, setAutoGrace] = useState('0');
   const [autoBusy, setAutoBusy] = useState(false);
@@ -273,6 +274,13 @@ export default function DashboardPage() {
     hint: k,
   })), [tenants]);
 
+  const dashQuery = dashSearch.trim().toLowerCase();
+  const dashResults = !dashQuery
+    ? []
+    : tenants
+        .filter((t) => [t.name, t.slug, t.domain ?? '', t.owner_phone ?? '', t.owner_email ?? ''].join(' ').toLowerCase().includes(dashQuery))
+        .slice(0, 8);
+
   return (
     <>
       <PageHead
@@ -292,6 +300,42 @@ export default function DashboardPage() {
 
       {msg ? <p className="notice"><Check /><span>{msg}</span></p> : null}
       {err ? <p className="notice error"><CircleAlert /><span>{err}</span></p> : null}
+
+      <section className="card" style={{ marginBottom: 16 }}>
+        <div className="search-box">
+          <Search />
+          <input
+            type="search"
+            placeholder="بحث سريع: اكتب اسم زبون أو رابط أو هاتف أو إيميل — ثم اضغط النتيجة لفتح ملفه…"
+            value={dashSearch}
+            onChange={(e) => setDashSearch(e.target.value)}
+            aria-label="بحث سريع عن زبون"
+          />
+        </div>
+        {dashQuery ? (
+          dashResults.length > 0 ? (
+            <div style={{ display: 'grid', gap: 6, marginTop: 10 }}>
+              {dashResults.map((t) => (
+                <Link
+                  key={t.id}
+                  href={`/tenants/${t.slug}`}
+                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, padding: '8px 12px', borderRadius: 10, background: 'var(--surface2)', color: 'var(--text)', textDecoration: 'none' }}
+                >
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
+                    <Avatar name={t.name} size="sm" />
+                    <span style={{ fontWeight: 800 }}>{t.name}</span>
+                    <span className="small faint" dir="ltr">{t.slug}</span>
+                  </span>
+                  <StageBadge stage={t.stage} />
+                </Link>
+              ))}
+            </div>
+          ) : (
+            <p className="small faint" style={{ margin: '10px 0 0' }}>لا زبائن مطابقين لبحثك.</p>
+          )
+        ) : null}
+      </section>
+
       {loading ? <p className="muted">جارٍ تحميل بيانات المنصة…</p> : null}
 
       <div className="kpis">
